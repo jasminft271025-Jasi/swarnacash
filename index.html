@@ -9,7 +9,6 @@
 <body>
   <div class="desktop-backdrop">
     <div class="phone-frame" role="application" aria-label="SwarnaCash Mobile Lending App">
-      <!-- Top App Bar -->
       <header class="app-header">
         <div class="header-row">
           <button id="btn-back" class="icon-btn" type="button" aria-label="Go back">
@@ -29,30 +28,27 @@
           </button>
         </div>
 
-        <!-- Progress Bar -->
         <div class="progress-wrap" aria-label="Application progress">
           <div class="progress-meta">
-            <span id="progress-step-label">Step 1 of 7</span>
+            <span id="progress-step-label">Step 1 of 15</span>
             <span id="progress-step-name">Welcome</span>
           </div>
-          <div class="progress-track" role="progressbar" aria-valuemin="1" aria-valuemax="7" aria-valuenow="1" id="progress-track">
+          <div class="progress-track" role="progressbar" aria-valuemin="1" aria-valuemax="15" aria-valuenow="1" id="progress-track">
             <div class="progress-fill" id="progress-fill"></div>
           </div>
         </div>
       </header>
 
-      <!-- Main Screen Container -->
-      <main id="app-main" class="app-main" tabindex="-1">
-        <!-- Screens are rendered dynamically by app.js -->
-      </main>
+      <main id="app-main" class="app-main" tabindex="-1"></main>
 
-      <!-- Persistent Compliance Footer -->
       <footer class="app-footer">
-        <span>Prototype for coursework · Sample data only · RBI Gold Loan 2025 Rules</span>
+        <span>Coursework prototype · Sample data only · RBI Gold Loan 2025</span>
       </footer>
     </div>
   </div>
 
+  <script src="./config.js"></script>
+  <script src="./rules.js"></script>
   <script src="./app.js"></script>
 </body>
 </html>

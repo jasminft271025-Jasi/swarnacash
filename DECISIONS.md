@@ -3,14 +3,22 @@
 ## Phase 1
 
 1. **Pure Static Architecture (`index.html`, `styles.css`, `app.js`):**
-   - Chose vanilla HTML5, CSS3, and ES6+ JavaScript with zero external dependencies or CDN fonts/icons that could fail offline or in restricted environments. System UI font stack (`Inter` / `-apple-system` / `Segoe UI` / `Roboto`) with inline SVG icons ensures crisp rendering and zero external network dependencies.
-2. **Hash Routing (`#/welcome`, `#/signup`, `#/kyc`, `#/consent`, `#/offer`, `#/accept`, `#/disbursed`):**
-   - Used `window.location.hash` for routing so GitHub Pages serves `index.html` cleanly without 404s on refresh, and browser Back/Forward buttons work naturally alongside the in-app Back button.
-3. **Persistent State (`localStorage` key `swarnacash_state_v1`):**
-   - All user progress, current step, and prefilled sample data for Lakshmi are stored in `localStorage` so refreshing the page preserves the exact step and inputs. Clicking **Restart** clears `localStorage` and resets to `#/welcome`.
-4. **Desktop Phone Frame + Mobile-First Viewport:**
-   - On screens `>= 520px`, the app renders inside a centred, realistic mobile phone frame (`max-width: 412px`, subtle bezel, rounded corners, and shadow) over a warm neutral backdrop. On mobile screens (`< 520px`), it fills 100% of the viewport width and height seamlessly.
-5. **Visual Identity:**
-   - Chose a trustworthy, warm gold-and-emerald fintech palette: deep emerald green (`#0F5132` / `#14532D`) for trust and financial clarity, warm antique gold (`#D97706` / `#F59E0B`) as the SwarnaCash brand accent, and crisp off-white (`#FAF9F6`) card surfaces for high readability on mobile.
-6. **Phase 1 Placeholders for Steps 2–7:**
-   - Built the complete Welcome screen (with Jasmin Jariwala, "Option 1: Lending App", 2-line description, SwarnaCash value prop, and Start CTA) plus interactive clickable placeholder screens for Sign-Up, Identity Check, Consent, Offer, Accept, and Money Received—each showing Lakshmi's sample context, the relevant RBI 2025 compliance note, and working Next/Back/Restart navigation so the full 7-step flow can be clicked through end-to-end in Phase 1.
+   - Vanilla HTML5, CSS3, and ES6+ JavaScript with zero external dependencies or build steps.
+2. **Hash Routing & Persistent State:**
+   - `window.location.hash` routing + `localStorage` persistence so GitHub Pages works cleanly on refresh.
+3. **Desktop Phone Frame + Mobile-First Viewport:**
+   - Centred phone frame on desktop (`>= 520px`), full-screen on mobile.
+
+## Phase 2
+
+1. **IBJA Rates (`data/ibja.json`):**
+   - Extracted live PM closing rates from `ibjarates.com` on `2026-12-16`. Original rates are in INR per 10 grams; converted to INR per gram by dividing by 10 (`999`: Rs 12,489.60/g, `916`: Rs 11,440.50/g, `750`: Rs 9,367.20/g).
+   - Used all 30 previous trading days from IBJA's `HdnGold` historical series to compute the 30-day average (`daysUsedForAverage: 30`), and applied `min(previousDay, thirtyDayAverage)` per RBI Rule 2.
+2. **Default Sample IFSC (`SBIN0000800`):**
+   - `SBIN0RTKGB` returned 404 on `ifsc.razorpay.com`, so prefilled `SBIN0000800` (State Bank of India, Chennai Main) to match Lakshmi's Chennai location while supporting any valid IFSC lookup with a 4-second timeout and saved fallback.
+3. **Pure Rules Engine (`rules.js`) & `tests.html`:**
+   - Separated all RBI 2025 LTV slab, bullet/EMI principal cap, interest, fee, and APR calculations into pure functions in `rules.js` (zero DOM/network dependencies) and verified all 6 test cases in `tests.html`.
+4. **Live/Sample Badges & Timeouts:**
+   - Every external API (`gold-api.com`, `frankfurter.dev`, `postalpincode.in`, `ifsc.razorpay.com`, and `data/ibja.json`) uses `AbortController` with a 4-second timeout, falls back to saved sample values on failure, and displays a `Live` or `Sample` badge.
+5. **On-Device Photo Storage:**
+   - Gold item photos in Step 6 are read locally via `FileReader` and never uploaded anywhere.
