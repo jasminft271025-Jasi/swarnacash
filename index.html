@@ -2,8 +2,11 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>SwarnaCash — Option 1: Lending App</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
@@ -12,23 +15,35 @@
       <header class="app-header">
         <div class="header-row">
           <button id="btn-back" class="icon-btn" type="button" aria-label="Go back">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M15 18l-6-6 6-6" />
             </svg>
-            <span>Back</span>
+            <span id="lbl-back">Back</span>
           </button>
 
           <div class="brand-pill">
-            <span class="brand-dot" aria-hidden="true"></span>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <circle cx="12" cy="12" r="10" fill="#C58B1C" />
+              <path d="M12 6l4 6-4 6-4-6 4-6z" fill="#FAF7F2" />
+            </svg>
             <span class="brand-name">SwarnaCash</span>
           </div>
 
-          <button id="btn-restart" class="text-btn" type="button" aria-label="Restart application">
-            Restart
-          </button>
+          <div class="header-actions">
+            <button id="btn-lang" class="lang-btn" type="button" aria-label="Toggle language">EN | தமிழ்</button>
+            <button id="btn-restart" class="text-btn" type="button" aria-label="Restart application">Restart</button>
+          </div>
         </div>
 
-        <div class="progress-wrap" aria-label="Application progress">
+        <!-- Top-level View Tabs (Customer / Lender / About) -->
+        <nav class="view-tabs" aria-label="App views">
+          <button type="button" class="view-tab active" data-view="customer" id="tab-customer">Customer</button>
+          <button type="button" class="view-tab" data-view="lender" id="tab-lender">Lender View</button>
+          <button type="button" class="view-tab" data-view="about" id="tab-about">About</button>
+        </nav>
+
+        <!-- Progress Bar (Customer view only) -->
+        <div class="progress-wrap" id="progress-wrap" aria-label="Application progress">
           <div class="progress-meta">
             <span id="progress-step-label">Step 1 of 15</span>
             <span id="progress-step-name">Welcome</span>
@@ -49,6 +64,7 @@
 
   <script src="./config.js"></script>
   <script src="./rules.js"></script>
+  <script src="./i18n.js"></script>
   <script src="./app.js"></script>
 </body>
 </html>
