@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>SwarnaCash — Option 1: Lending App</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="desktop-backdrop">
+    <div class="phone-frame" role="application" aria-label="SwarnaCash Mobile Lending App">
+      <!-- Top App Bar -->
+      <header class="app-header">
+        <div class="header-row">
+          <button id="btn-back" class="icon-btn" type="button" aria-label="Go back">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M15 18l-6-6 6-6" />
+            </svg>
+            <span>Back</span>
+          </button>
+
+          <div class="brand-pill">
+            <span class="brand-dot" aria-hidden="true"></span>
+            <span class="brand-name">SwarnaCash</span>
+          </div>
+
+          <button id="btn-restart" class="text-btn" type="button" aria-label="Restart application">
+            Restart
+          </button>
+        </div>
+
+        <!-- Progress Bar -->
+        <div class="progress-wrap" aria-label="Application progress">
+          <div class="progress-meta">
+            <span id="progress-step-label">Step 1 of 7</span>
+            <span id="progress-step-name">Welcome</span>
+          </div>
+          <div class="progress-track" role="progressbar" aria-valuemin="1" aria-valuemax="7" aria-valuenow="1" id="progress-track">
+            <div class="progress-fill" id="progress-fill"></div>
+          </div>
+        </div>
+      </header>
+
+      <!-- Main Screen Container -->
+      <main id="app-main" class="app-main" tabindex="-1">
+        <!-- Screens are rendered dynamically by app.js -->
+      </main>
+
+      <!-- Persistent Compliance Footer -->
+      <footer class="app-footer">
+        <span>Prototype for coursework · Sample data only · RBI Gold Loan 2025 Rules</span>
+      </footer>
+    </div>
+  </div>
+
+  <script src="./app.js"></script>
+</body>
+</html>
