@@ -37,3 +37,12 @@
    - Uses Web Crypto (`crypto.subtle.digest("SHA-256")`) on Step 11 (`#/branch`) to fingerprint the Assay Certificate and verify integrity if any field is modified.
 6. **About Page & Quantum Readiness:**
    - Added `About` tab summarizing the problem, customer, 15-step journey, RBI 2025 links, simulated components, and RBI's Q-SAFE report (9 December 2026) / SETU framework note.
+
+## Phase 4
+
+1. **Strict Input & Edge-Case Validation:**
+   - Added explicit validation on Step 4 (6-digit PIN + non-empty address), Step 6 (non-empty item name, gross > 0, 0 <= stone < gross, 1 kg ornament cap, 50 g coin cap), and Step 13 (valid IFSC format, non-empty account, valid UPI ID).
+2. **Welcome Screen Above-the-Fold & Quick Sample Mode:**
+   - Reordered Welcome cards so Jasmin Jariwala, "Option 1: Lending App", the 2-line summary, and "Try with Sample Data" fit above the fold on a 390px phone without scrolling.
+3. **Compliance & Prototype Labelling:**
+   - Linked directly to `https://www.rbi.org.in/Scripts/NotificationUser.aspx?Id=12859` (RBI/2025-26/47) and labelled the app "Student prototype. Fictional lender. No real loan or payment."

@@ -38,6 +38,7 @@
       ekycOtp: "123456",
       pan: "ABCPL1234F",
       pincode: "600017",
+      pincodeError: "",
       street: "14, Habibullah Road, T. Nagar",
       district: "Chennai",
       state: "Tamil Nadu",
@@ -80,6 +81,7 @@
       },
       esignOtp: "123456",
       ifsc: "SBIN0000800",
+      ifscError: "",
       bankName: "State Bank of India",
       bankBranch: "CHENNAI MAIN",
       bankSource: "sample",
@@ -223,7 +225,13 @@
   }
 
   async function lookupPincode(pin) {
-    if (!/^\d{6}$/.test(pin)) return;
+    if (!/^\d{6}$/.test(pin)) {
+      state.pincodeError = "Enter a valid 6-digit PIN code.";
+      saveState();
+      render();
+      return;
+    }
+    state.pincodeError = "";
     try {
       const data = await fetchWithTimeout(CFG.endpoints.pincode + pin);
       const entry = Array.isArray(data) && data[0];
@@ -238,8 +246,11 @@
       if (pin === "600017") {
         state.district = CFG.fallbacks.pincode600017.district;
         state.state = CFG.fallbacks.pincode600017.state;
+        state.pincodeSource = "sample";
+      } else {
+        state.pincodeError = "PIN code not found or API offline. Check PIN or retry.";
+        state.pincodeSource = "sample";
       }
-      state.pincodeSource = "sample";
     }
     saveState();
     render();
@@ -247,8 +258,14 @@
 
   async function lookupIfsc(ifsc) {
     const clean = (ifsc || "").trim().toUpperCase();
-    if (!/^[A-Z]{4}0[A-Z0-9]{6}$/.test(clean)) return;
     state.ifsc = clean;
+    if (!/^[A-Z]{4}0[A-Z0-9]{6}$/.test(clean)) {
+      state.ifscError = "Invalid IFSC format (e.g. SBIN0000800).";
+      saveState();
+      render();
+      return;
+    }
+    state.ifscError = "";
     try {
       const data = await fetchWithTimeout(CFG.endpoints.ifsc + clean);
       if (data && data.BANK) {
@@ -259,9 +276,14 @@
         throw new Error("Not found");
       }
     } catch {
-      state.bankName = CFG.fallbacks.ifscSBIN0000800.bank;
-      state.bankBranch = CFG.fallbacks.ifscSBIN0000800.branch;
-      state.bankSource = "sample";
+      if (clean === "SBIN0000800") {
+        state.bankName = CFG.fallbacks.ifscSBIN0000800.bank;
+        state.bankBranch = CFG.fallbacks.ifscSBIN0000800.branch;
+        state.bankSource = "sample";
+      } else {
+        state.ifscError = "IFSC not found or API offline. Check code (e.g. SBIN0000800).";
+        state.bankSource = "sample";
+      }
     }
     saveState();
     render();
@@ -406,23 +428,20 @@
         <div class="student-tag">By Jasmin Jariwala</div>
         <h1>${stepTitle("welcome")}</h1>
         <p class="lead">
-          See your eligible gold loan before leaving home, apply on your phone, and complete one short branch visit to assay your gold and receive money by UPI.
+          See your eligible gold loan before leaving home, apply on your phone, and complete one short branch visit to receive money by UPI.
         </p>
       </section>
+      <div class="actions-stack" style="margin-top:0;">
+        <button type="button" class="btn-primary" id="btn-try-sample">${t("trySampleBtn")}</button>
+        <button type="button" class="btn-secondary" id="btn-start">${t("startApp")}</button>
+        <button type="button" class="btn-gold" id="btn-open-checker">${t("checkerBtn")}</button>
+      </div>
       <section class="card">
         <h2>Meet Lakshmi (Sample Journey)</h2>
-        <p class="muted" style="margin-top:6px;">
-          Lakshmi, 38, a tailor in Chennai, needs <strong>Rs 1,00,000</strong> for her daughter's college fees using her gold jewellery—zero paper forms, full RBI 2025 protections.
+        <p class="muted" style="margin-top:4px;">
+          Lakshmi, 38, a Chennai tailor, needs <strong>Rs 1,00,000</strong> for her daughter's college fees—up to 85% LTV, 12 months max tenure, zero paper forms.
         </p>
-        <div class="info-grid">
-          <div class="info-box"><div class="info-label">Max LTV</div><div class="info-value">Up to 85%</div></div>
-          <div class="info-box"><div class="info-label">Max Tenure</div><div class="info-value">12 Months</div></div>
-        </div>
       </section>
-      <div class="actions-stack">
-        <button type="button" class="btn-gold" id="btn-open-checker">${t("checkerBtn")}</button>
-        <button type="button" class="btn-primary" id="btn-start">${t("startApp")}</button>
-      </div>
     `;
   }
 
@@ -504,6 +523,7 @@
           <div class="field-group"><label>District</label><input type="text" value="${state.district}" readonly /></div>
           <div class="field-group"><label>State</label><input type="text" value="${state.state}" readonly /></div>
         </div>
+        <div id="addr-err">${state.pincodeError ? `<div class="error-box" style="margin-top:8px;">${state.pincodeError}</div>` : ""}</div>
       </section>
       <div class="actions-stack">
         <button type="button" class="btn-primary" id="btn-save-address">${t("continueConsent")}</button>
@@ -599,8 +619,16 @@
       })
       .join("");
 
+    const invalidItems = state.goldItems.filter((it) => {
+      const g = Number(it.grossGrams);
+      const s = Number(it.stoneGrams);
+      return !it.name.trim() || !Number.isFinite(g) || g <= 0 || !Number.isFinite(s) || s < 0 || s >= g;
+    });
+
     const capWarning = evalRes.exceedsOrnamentCap || evalRes.exceedsCoinCap
       ? `<div class="error-box">RBI cap exceeded: max 1,000 g ornaments (current ${evalRes.ornamentGrams} g) and max 50 g coins (current ${evalRes.coinGrams} g).</div>`
+      : invalidItems.length > 0
+      ? `<div class="error-box">Check gold items: name required, gross weight must be &gt; 0 g, and stone weight must be 0 g or less than gross weight.</div>`
       : "";
 
     return `
@@ -618,7 +646,7 @@
         Net Gold: <strong>${evalRes.ornamentGrams} g</strong> ornaments, <strong>${evalRes.coinGrams} g</strong> coins · Est. Value: <strong>${inr(evalRes.totalValue)}</strong> (${ibja.isSample ? "sample" : "IBJA"})
       </div>
       <div class="actions-stack">
-        <button type="button" class="btn-primary" id="btn-gold-next" ${evalRes.exceedsOrnamentCap || evalRes.exceedsCoinCap || evalRes.totalValue <= 0 ? "disabled" : ""}>${t("seeEstimate")}</button>
+        <button type="button" class="btn-primary" id="btn-gold-next" ${evalRes.exceedsOrnamentCap || evalRes.exceedsCoinCap || invalidItems.length > 0 || evalRes.totalValue <= 0 ? "disabled" : ""}>${t("seeEstimate")}</button>
       </div>
     `;
   }
@@ -934,6 +962,7 @@
         </div>
         <div class="field-group"><label for="inp-acct">Sample Account Number</label><input id="inp-acct" type="text" value="${state.accountNumber}" /></div>
         <div class="field-group"><label for="inp-upi">Linked UPI ID</label><input id="inp-upi" type="text" value="${state.upiId}" /></div>
+        <div id="bank-err">${state.ifscError ? `<div class="error-box" style="margin-top:8px;">${state.ifscError}</div>` : ""}</div>
       </section>
       <div class="actions-stack">
         <button type="button" class="btn-primary" id="btn-bank-next">${t("disburseUpi")}</button>
@@ -1192,7 +1221,7 @@
         <span class="badge">Option 1: Lending App</span>
         <h2 style="margin-top:6px;">About SwarnaCash</h2>
         <p class="muted" style="margin-top:6px;">
-          <strong>By Jasmin Jariwala.</strong> Built to solve opaque informal gold valuations and slow, paper-heavy branch loans for customers like <strong>Lakshmi (38, Chennai tailor)</strong> needing Rs 1,00,000 for her daughter's college fees.
+          <strong>By Jasmin Jariwala.</strong> Student prototype. Fictional lender. No real loan or payment. Built to solve opaque informal gold valuations and slow, paper-heavy branch loans for customers like <strong>Lakshmi (38, Chennai tailor)</strong> needing Rs 1,00,000 for her daughter's college fees.
         </p>
       </section>
 
@@ -1202,7 +1231,7 @@
           Covers Welcome, Mobile OTP, Simulated e-KYC/PAN, Live PIN Address, Granular Consent, Collateral Entry, Live IBJA Valuation, Offer &amp; APR, Key Fact Statement, Branch Slot, Simulated Assaying (with SHA-256 certificate), OTP e-Sign, Live IFSC Bank Verification, UPI Payout, and My Loan closure.
         </p>
         <p class="muted" style="margin-top:6px;">
-          References: <a href="https://www.rbi.org.in/" target="_blank" rel="noopener">RBI Gold &amp; Silver Collateral Directions, 2025</a> ·
+          References: <a href="https://www.rbi.org.in/Scripts/NotificationUser.aspx?Id=12859" target="_blank" rel="noopener">RBI Gold &amp; Silver Collateral Directions, 2025 (RBI/2025-26/47)</a> ·
           <a href="https://ibjarates.com/" target="_blank" rel="noopener">IBJA Daily Closing Rates</a>.
         </p>
       </section>
@@ -1346,6 +1375,15 @@
 
   function bindStepEvents(stepId) {
     if (stepId === "welcome") {
+      document.getElementById("btn-try-sample").onclick = () => {
+        const keepLang = state.lang;
+        state = createDefaultState();
+        state.lang = keepLang;
+        state.consents = { kyc: true, appraisal: true, payout: true };
+        state.ownershipDeclared = true;
+        saveState();
+        navigateTo("mobile");
+      };
       document.getElementById("btn-start").onclick = () => navigateTo("mobile");
       document.getElementById("btn-open-checker").onclick = () => switchView("checker", "welcome");
     } else if (stepId === "mobile") {
@@ -1381,8 +1419,15 @@
         lookupPincode(pin);
       };
       document.getElementById("btn-save-address").onclick = () => {
-        state.pincode = document.getElementById("inp-pin").value.trim();
-        state.street = document.getElementById("inp-street").value.trim();
+        const pin = document.getElementById("inp-pin").value.trim();
+        const street = document.getElementById("inp-street").value.trim();
+        if (!/^\d{6}$/.test(pin) || !street || !state.district || !state.state) {
+          document.getElementById("addr-err").innerHTML = `<div class="error-box" style="margin-top:8px;">Enter a valid 6-digit PIN code and street address.</div>`;
+          return;
+        }
+        state.pincode = pin;
+        state.street = street;
+        state.pincodeError = "";
         saveState();
         navigateTo("consent");
       };
@@ -1423,14 +1468,16 @@
       });
       mainEl.querySelectorAll(".inp-gross").forEach((el) => {
         el.onchange = (e) => {
-          state.goldItems[Number(e.target.dataset.idx)].grossGrams = Math.max(0.1, Number(e.target.value) || 0.1);
+          const val = Number(e.target.value);
+          state.goldItems[Number(e.target.dataset.idx)].grossGrams = Number.isFinite(val) ? val : 0;
           saveState();
           render();
         };
       });
       mainEl.querySelectorAll(".inp-stone").forEach((el) => {
         el.onchange = (e) => {
-          state.goldItems[Number(e.target.dataset.idx)].stoneGrams = Math.max(0, Number(e.target.value) || 0);
+          const val = Number(e.target.value);
+          state.goldItems[Number(e.target.dataset.idx)].stoneGrams = Number.isFinite(val) ? val : -1;
           saveState();
           render();
         };
@@ -1521,8 +1568,17 @@
     } else if (stepId === "bank") {
       document.getElementById("btn-ifsc-lookup").onclick = () => lookupIfsc(document.getElementById("inp-ifsc").value);
       document.getElementById("btn-bank-next").onclick = () => {
-        state.accountNumber = document.getElementById("inp-acct").value.trim();
-        state.upiId = document.getElementById("inp-upi").value.trim();
+        const ifsc = document.getElementById("inp-ifsc").value.trim().toUpperCase();
+        const acct = document.getElementById("inp-acct").value.trim();
+        const upi = document.getElementById("inp-upi").value.trim();
+        if (!/^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifsc) || !acct || !upi.includes("@")) {
+          document.getElementById("bank-err").innerHTML = `<div class="error-box" style="margin-top:8px;">Enter a valid IFSC (e.g. SBIN0000800), sample account number, and UPI ID.</div>`;
+          return;
+        }
+        state.ifsc = ifsc;
+        state.ifscError = "";
+        state.accountNumber = acct;
+        state.upiId = upi;
         saveState();
         navigateTo("payout");
       };
