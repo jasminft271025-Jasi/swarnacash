@@ -5,21 +5,21 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>SwarnaCash — Rules Engine Tests</title>
   <style>
-    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; max-width: 720px; margin: 32px auto; padding: 0 16px; color: #1c1917; background: #faf9f6; }
-    h1 { font-size: 1.4rem; margin-bottom: 6px; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; max-width: 760px; margin: 32px auto; padding: 0 16px; color: #1c1917; background: #faf7f2; }
+    h1 { font-size: 1.4rem; margin-bottom: 6px; color: #4a1220; }
     .summary { padding: 12px 16px; border-radius: 10px; font-weight: 700; margin: 14px 0; }
     .summary.pass { background: #dcfce7; color: #166534; }
     .summary.fail { background: #fee2e2; color: #991b1b; }
-    table { width: 100%; border-collapse: collapse; background: #fff; border: 1px solid #e7e2d8; border-radius: 10px; overflow: hidden; }
-    th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid #e7e2d8; font-size: 0.9rem; }
-    th { background: #f3efe6; }
-    .ok { color: #15803d; font-weight: 700; }
-    .err { color: #b91c1c; font-weight: 700; }
+    table { width: 100%; border-collapse: collapse; background: #fff; border: 1px solid #e5dccf; border-radius: 10px; overflow: hidden; }
+    th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid #e5dccf; font-size: 0.88rem; }
+    th { background: #f4eee4; }
+    .ok { color: #166534; font-weight: 700; }
+    .err { color: #a61b1b; font-weight: 700; }
   </style>
 </head>
 <body>
   <h1>SwarnaCash Rules Engine — Automated Tests</h1>
-  <p>Verifying RBI 2025 LTV slabs &amp; bullet/EMI principal caps (12% p.a., 12 months unless stated).</p>
+  <p>Verifying RBI 2025 LTV slabs, bullet/EMI caps, IRR-based APR, minimum loan, and 12-EMI schedule ending at Rs 0.</p>
   <div id="summary" class="summary">Running...</div>
   <table>
     <thead>
@@ -38,6 +38,7 @@
   <script>
     (function () {
       const r = window.SWARNACASH_CONFIG.annualInterestRate;
+      const f = window.SWARNACASH_CONFIG.processingFeeRate;
       const cases = [
         {
           name: "V=200000 (12%, 12m bullet)",
@@ -80,6 +81,27 @@
           check: (res) => res.maxPrincipal === 170000,
           expected: "principal=170000",
           format: (res) => `principal=${res.maxPrincipal}`
+        },
+        {
+          name: "EMI APR (P=100000, 12%, 12m, 0.5% fee)",
+          run: () => window.SwarnaRules.computeLoanQuote({ principal: 100000, annualRate: r, months: 12, feeRate: f, mode: "emi" }),
+          check: (res) => res.apr >= 12.5 && res.apr <= 13.5,
+          expected: "APR ~13% (12.5-13.5%)",
+          format: (res) => `APR=${res.apr}%`
+        },
+        {
+          name: "Minimum loan block (V=10000 -> below Rs 10,000)",
+          run: () => window.SwarnaRules.computeMaxPrincipal({ valueV: 10000, annualRate: r, months: 12, mode: "bullet" }),
+          check: (res) => res.belowMinimum === true && res.maxPrincipal < 10000,
+          expected: "belowMinimum=true (<10000)",
+          format: (res) => `belowMinimum=${res.belowMinimum}, maxP=${res.maxPrincipal}`
+        },
+        {
+          name: "12 EMIs end at exactly Rs 0",
+          run: () => window.SwarnaRules.computeLoanQuote({ principal: 100000, annualRate: r, months: 12, feeRate: f, mode: "emi", startDate: "2026-12-17" }),
+          check: (res) => res.schedule.length === 12 && res.schedule[11].closing === 0 && res.schedule.reduce((a, s) => a + s.principalPaid, 0) === 100000,
+          expected: "12 rows, final closing=0, principal sum=100000",
+          format: (res) => `rows=${res.schedule.length}, closing=${res.schedule[11].closing}, sum=${res.schedule.reduce((a, s) => a + s.principalPaid, 0)}`
         }
       ];
 

@@ -1,11 +1,11 @@
-/* SwarnaCash — Phase 3 Full App */
+/* SwarnaCash — Phase 4 Hardened App */
 (function () {
   "use strict";
 
   const CFG = window.SWARNACASH_CONFIG;
   const RULES = window.SwarnaRules;
   const META = window.SWARNACASH_META;
-  const STORAGE_KEY = "swarnacash_state_v3";
+  const STORAGE_KEY = "swarnacash_state_v4";
 
   const STEPS = [
     { id: "welcome", name: "Welcome", hash: "#/welcome" },
@@ -25,24 +25,45 @@
     { id: "myloan", name: "My Loan", hash: "#/myloan" }
   ];
 
+  function todayIso() {
+    const d = new Date();
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return `${y}-${m}-${day}`;
+  }
+
+  function esc(str) {
+    return String(str == null ? "" : str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
   function createDefaultState() {
+    const today = todayIso();
     return {
       lang: "en",
-      activeView: "customer", // customer | lender | about | checker
+      activeView: "customer",
       checkerReturnStep: "welcome",
       behindOpen: false,
       currentStepId: "welcome",
       mobile: "9840012345",
       mobileOtp: "123456",
+      mobileVerified: false,
       aadhaarMasked: "XXXX-XXXX-4821",
       ekycOtp: "123456",
       pan: "ABCPL1234F",
+      kycVerified: false,
       pincode: "600017",
       pincodeError: "",
       street: "14, Habibullah Road, T. Nagar",
       district: "Chennai",
       state: "Tamil Nadu",
       pincodeSource: "sample",
+      addressVerified: false,
       consents: { kyc: false, appraisal: false, payout: false },
       goldItems: [
         {
@@ -64,22 +85,28 @@
           photoDataUrl: ""
         }
       ],
+      goldConfirmed: false,
+      estimateConfirmed: false,
       loanRequest: { amount: 100000, months: 12, mode: "bullet", monthlyIncome: 35000 },
+      offerConfirmed: false,
       ownershipDeclared: false,
+      kfsConfirmed: false,
       branchSlot: {
         branch: "SwarnaCash T. Nagar Branch, Chennai",
-        date: "2026-12-17",
+        date: RULES.addMonthsIso(today, 0) < today ? today : today,
         time: "10:30 AM - 11:00 AM",
         bookingId: "SC-CHN-7482"
       },
+      slotConfirmed: false,
       branchAssay: {
         confirmed: false,
         note: "Karatmeter + acid test in borrower's presence. 1.0 g stone/wax deducted from necklace.",
         items: null,
         certHash: "",
-        verifyStatus: "" // "" | "valid" | "invalid"
+        verifyStatus: ""
       },
       esignOtp: "123456",
+      esigned: false,
       ifsc: "SBIN0000800",
       ifscError: "",
       bankName: "State Bank of India",
@@ -87,8 +114,21 @@
       bankSource: "sample",
       accountNumber: "XXXX-XXXX-8912",
       upiId: "lakshmi.sample@okaxis",
-      payout: { utr: "UTR-SC202612169012", disbursedAt: "2026-12-16 18:45 IST" },
-      loanClosed: false,
+      bankConfirmed: false,
+      payout: {
+        completed: false,
+        utr: "UTR-SC202612169012",
+        disbursedDate: today
+      },
+      loanMgmt: {
+        emisPaid: 0,
+        autoPayConsent: false,
+        autoPayEnabled: false,
+        simulatedDaysElapsed: 0,
+        lastReceipt: null,
+        closed: false,
+        closureReason: ""
+      },
       lenderDropPct: 0,
       checkerType: "jewellery",
       checkerCoinGrams: 25,
@@ -100,7 +140,18 @@
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (!raw) return createDefaultState();
-      return { ...createDefaultState(), ...JSON.parse(raw) };
+      const parsed = JSON.parse(raw);
+      const def = createDefaultState();
+      return {
+        ...def,
+        ...parsed,
+        consents: { ...def.consents, ...(parsed.consents || {}) },
+        loanRequest: { ...def.loanRequest, ...(parsed.loanRequest || {}) },
+        branchSlot: { ...def.branchSlot, ...(parsed.branchSlot || {}) },
+        branchAssay: { ...def.branchAssay, ...(parsed.branchAssay || {}) },
+        payout: { ...def.payout, ...(parsed.payout || {}) },
+        loanMgmt: { ...def.loanMgmt, ...(parsed.loanMgmt || {}) }
+      };
     } catch {
       return createDefaultState();
     }
@@ -110,7 +161,7 @@
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     } catch {
-      // Ignore storage quota errors
+      // Ignore quota errors
     }
   }
 
@@ -162,7 +213,7 @@
     } catch {
       market.ibja = CFG.fallbacks.ibja;
     }
-    if (["estimate", "offer", "branch"].includes(state.currentStepId) && state.activeView === "customer") render();
+    if (["gold", "estimate", "offer", "branch"].includes(state.currentStepId) && state.activeView === "customer") render();
   }
 
   async function loadIntlRates() {
@@ -327,9 +378,36 @@
     return RULES.evaluateGoldItems(items, ibja.previousDay, ibja.thirtyDayAverage);
   }
 
+  function resetAssayAndDownstream() {
+    state.branchAssay.items = null;
+    state.branchAssay.confirmed = false;
+    state.branchAssay.certHash = "";
+    state.branchAssay.verifyStatus = "";
+    state.estimateConfirmed = false;
+    state.offerConfirmed = false;
+    state.esigned = false;
+  }
+
   function getStepIndex(stepId) {
     const idx = STEPS.findIndex((s) => s.id === stepId);
     return idx === -1 ? 0 : idx;
+  }
+
+  function getFirstIncompleteStepIndex() {
+    if (!state.mobileVerified) return getStepIndex("mobile");
+    if (!state.kycVerified) return getStepIndex("kyc");
+    if (!state.addressVerified) return getStepIndex("address");
+    if (!(state.consents.kyc && state.consents.appraisal && state.consents.payout)) return getStepIndex("consent");
+    if (!state.goldConfirmed) return getStepIndex("gold");
+    if (!state.estimateConfirmed) return getStepIndex("estimate");
+    if (!state.offerConfirmed) return getStepIndex("offer");
+    if (!(state.ownershipDeclared && state.kfsConfirmed)) return getStepIndex("kfs");
+    if (!state.slotConfirmed) return getStepIndex("slot");
+    if (!state.branchAssay.confirmed) return getStepIndex("branch");
+    if (!state.esigned) return getStepIndex("esign");
+    if (!state.bankConfirmed) return getStepIndex("bank");
+    if (!state.payout.completed) return getStepIndex("payout");
+    return getStepIndex("myloan");
   }
 
   function navigateTo(stepId) {
@@ -387,6 +465,16 @@
     }
     const matched = STEPS.find((s) => s.id === clean);
     if (matched) {
+      const targetIdx = getStepIndex(matched.id);
+      const maxAllowedIdx = matched.id === "welcome" ? 0 : getFirstIncompleteStepIndex();
+      if (targetIdx > maxAllowedIdx) {
+        const redirectStep = STEPS[maxAllowedIdx];
+        state.activeView = "customer";
+        state.currentStepId = redirectStep.id;
+        saveState();
+        window.location.replace(redirectStep.hash);
+        return;
+      }
       state.activeView = "customer";
       state.currentStepId = matched.id;
       saveState();
@@ -415,6 +503,34 @@
                </div>`
             : ""
         }
+      </div>
+    `;
+  }
+
+  function renderScheduleTable(schedule, emisPaid = 0) {
+    const rows = schedule
+      .map((row, i) => {
+        const paid = i < emisPaid;
+        return `
+          <tr class="${paid ? "paid-row" : ""}">
+            <td>${row.installment}</td>
+            <td>${row.dueDate}</td>
+            <td>${inr(row.principalPaid)}</td>
+            <td>${inr(row.interest)}</td>
+            <td>${inr(row.emi)}</td>
+            <td>${inr(row.closing)}</td>
+          </tr>
+        `;
+      })
+      .join("");
+    return `
+      <div class="sched-wrap">
+        <table class="sched-table">
+          <thead>
+            <tr><th>#</th><th>Due</th><th>Prin.</th><th>Int.</th><th>Pay</th><th>Bal.</th></tr>
+          </thead>
+          <tbody>${rows}</tbody>
+        </table>
       </div>
     `;
   }
@@ -453,12 +569,12 @@
         <p class="muted" style="margin-top:4px;">Prefilled sample number for Lakshmi. No real SMS is sent.</p>
         <div class="field-group">
           <label for="inp-mobile">10-Digit Mobile Number</label>
-          <input id="inp-mobile" type="tel" maxlength="10" value="${state.mobile}" />
+          <input id="inp-mobile" type="tel" maxlength="10" value="${esc(state.mobile)}" />
         </div>
         <div class="demo-otp-pill">Demo OTP: 123456</div>
         <div class="field-group">
           <label for="inp-mobile-otp">Enter 6-Digit OTP</label>
-          <input id="inp-mobile-otp" type="text" maxlength="6" value="${state.mobileOtp}" />
+          <input id="inp-mobile-otp" type="text" maxlength="6" value="${esc(state.mobileOtp)}" />
         </div>
         <div id="mobile-err"></div>
       </section>
@@ -476,16 +592,16 @@
         <p class="muted" style="margin-top:4px;">Never enter real Aadhaar or PAN. Sample data is prefilled below.</p>
         <div class="field-group">
           <label for="inp-aadhaar">Sample Aadhaar (Masked)</label>
-          <input id="inp-aadhaar" type="text" value="${state.aadhaarMasked}" readonly />
+          <input id="inp-aadhaar" type="text" value="${esc(state.aadhaarMasked)}" readonly />
         </div>
         <div class="demo-otp-pill">Demo Aadhaar OTP: 123456</div>
         <div class="field-group">
           <label for="inp-ekyc-otp">Aadhaar OTP</label>
-          <input id="inp-ekyc-otp" type="text" maxlength="6" value="${state.ekycOtp}" />
+          <input id="inp-ekyc-otp" type="text" maxlength="6" value="${esc(state.ekycOtp)}" />
         </div>
         <div class="field-group">
           <label for="inp-pan">Sample PAN</label>
-          <input id="inp-pan" type="text" maxlength="10" value="${state.pan}" />
+          <input id="inp-pan" type="text" maxlength="10" value="${esc(state.pan)}" />
         </div>
         <div id="kyc-err"></div>
       </section>
@@ -509,7 +625,7 @@
         <div class="field-row" style="margin-top:6px;">
           <div class="field-group">
             <label for="inp-pin">PIN Code</label>
-            <input id="inp-pin" type="text" maxlength="6" value="${state.pincode}" />
+            <input id="inp-pin" type="text" maxlength="6" value="${esc(state.pincode)}" />
           </div>
           <div class="field-group" style="justify-content:flex-end;">
             <button type="button" class="btn-secondary" id="btn-pin-lookup">Lookup PIN</button>
@@ -517,13 +633,13 @@
         </div>
         <div class="field-group">
           <label for="inp-street">Door / Street / Area</label>
-          <input id="inp-street" type="text" value="${state.street}" />
+          <input id="inp-street" type="text" value="${esc(state.street)}" />
         </div>
         <div class="field-row">
-          <div class="field-group"><label>District</label><input type="text" value="${state.district}" readonly /></div>
-          <div class="field-group"><label>State</label><input type="text" value="${state.state}" readonly /></div>
+          <div class="field-group"><label>District</label><input type="text" value="${esc(state.district)}" readonly /></div>
+          <div class="field-group"><label>State</label><input type="text" value="${esc(state.state)}" readonly /></div>
         </div>
-        <div id="addr-err">${state.pincodeError ? `<div class="error-box" style="margin-top:8px;">${state.pincodeError}</div>` : ""}</div>
+        <div id="addr-err">${state.pincodeError ? `<div class="error-box" style="margin-top:8px;">${esc(state.pincodeError)}</div>` : ""}</div>
       </section>
       <div class="actions-stack">
         <button type="button" class="btn-primary" id="btn-save-address">${t("continueConsent")}</button>
@@ -534,31 +650,25 @@
   function renderConsent() {
     const c = state.consents;
     const allChecked = c.kyc && c.appraisal && c.payout;
+    const items = t("consentItems");
+    const keys = ["kyc", "appraisal", "payout"];
+    const cardsHtml = keys
+      .map((k, i) => `
+        <label class="check-card">
+          <input type="checkbox" id="chk-${k}" ${c[k] ? "checked" : ""} />
+          <div>
+            <div class="check-title">${items[i].title}</div>
+            <div class="check-meta">${items[i].meta}</div>
+          </div>
+        </label>
+      `)
+      .join("");
+
     return `
       <section class="card">
         <h2>${stepTitle("consent")}</h2>
-        <p class="muted" style="margin-top:4px;">Tick each purpose separately. You stay in control of your data.</p>
-        <label class="check-card">
-          <input type="checkbox" id="chk-kyc" ${c.kyc ? "checked" : ""} />
-          <div>
-            <div class="check-title">1. Identity &amp; KYC Verification</div>
-            <div class="check-meta"><strong>Data:</strong> Name, masked Aadhaar/PAN, address.<br/><strong>Retention:</strong> 5 years post-closure (RBI/PMLA).<br/><strong>Withdraw:</strong> Email privacy@swarnacash.example before disbursal.</div>
-          </div>
-        </label>
-        <label class="check-card">
-          <input type="checkbox" id="chk-appraisal" ${c.appraisal ? "checked" : ""} />
-          <div>
-            <div class="check-title">2. Gold Collateral Appraisal</div>
-            <div class="check-meta"><strong>Data:</strong> Jewellery weights, purity, device-only photos.<br/><strong>Retention:</strong> Loan tenure + 5 years.<br/><strong>Withdraw:</strong> Cancel application before branch pledge.</div>
-          </div>
-        </label>
-        <label class="check-card">
-          <input type="checkbox" id="chk-payout" ${c.payout ? "checked" : ""} />
-          <div>
-            <div class="check-title">3. Own-Account Bank &amp; UPI Verification</div>
-            <div class="check-meta"><strong>Data:</strong> IFSC, masked account &amp; UPI ID.<br/><strong>Retention:</strong> Loan tenure + 5 years.<br/><strong>Withdraw:</strong> Update or revoke before payout.</div>
-          </div>
-        </label>
+        <p class="muted" style="margin-top:4px;">${t("consentIntro")}</p>
+        ${cardsHtml}
       </section>
       <div class="actions-stack">
         <button type="button" class="btn-primary" id="btn-consent-next" ${allChecked ? "" : "disabled"}>${t("agreeContinue")}</button>
@@ -567,6 +677,7 @@
   }
 
   function renderGold() {
+    loadIbjaRates();
     const ibja = getActiveIbja();
     const evalRes = getCurrentGoldEval(false);
 
@@ -597,16 +708,16 @@
             </div>
             <div class="field-group">
               <label>Item Name</label>
-              <input type="text" class="inp-name" data-idx="${idx}" value="${item.name}" />
+              <input type="text" class="inp-name" data-idx="${idx}" value="${esc(item.name)}" />
             </div>
             <div class="field-row">
               <div class="field-group">
                 <label>Gross Weight (g)</label>
-                <input type="number" step="0.1" min="0.1" class="inp-gross" data-idx="${idx}" value="${item.grossGrams}" />
+                <input type="number" step="0.1" min="0.1" class="inp-gross" data-idx="${idx}" value="${esc(item.grossGrams)}" />
               </div>
               <div class="field-group">
                 <label>Stone/Wax Weight (g)</label>
-                <input type="number" step="0.1" min="0" class="inp-stone" data-idx="${idx}" value="${item.stoneGrams}" />
+                <input type="number" step="0.1" min="0" class="inp-stone" data-idx="${idx}" value="${esc(item.stoneGrams)}" />
               </div>
             </div>
             <div class="field-group">
@@ -622,13 +733,13 @@
     const invalidItems = state.goldItems.filter((it) => {
       const g = Number(it.grossGrams);
       const s = Number(it.stoneGrams);
-      return !it.name.trim() || !Number.isFinite(g) || g <= 0 || !Number.isFinite(s) || s < 0 || s >= g;
+      return !String(it.name || "").trim() || !Number.isFinite(g) || g <= 0 || !Number.isFinite(s) || s < 0 || s >= g;
     });
 
     const capWarning = evalRes.exceedsOrnamentCap || evalRes.exceedsCoinCap
       ? `<div class="error-box">RBI cap exceeded: max 1,000 g ornaments (current ${evalRes.ornamentGrams} g) and max 50 g coins (current ${evalRes.coinGrams} g).</div>`
       : invalidItems.length > 0
-      ? `<div class="error-box">Check gold items: name required, gross weight must be &gt; 0 g, and stone weight must be 0 g or less than gross weight.</div>`
+      ? `<div class="error-box">Check gold items: non-empty name required, gross weight &gt; 0 g, and stone weight between 0 g and gross weight.</div>`
       : "";
 
     return `
@@ -643,7 +754,7 @@
       </section>
       ${capWarning}
       <div class="compliance-box">
-        Net Gold: <strong>${evalRes.ornamentGrams} g</strong> ornaments, <strong>${evalRes.coinGrams} g</strong> coins · Est. Value: <strong>${inr(evalRes.totalValue)}</strong> (${ibja.isSample ? "sample" : "IBJA"})
+        Gold rates as of <strong>${esc(ibja.fetchedDate)}</strong> (${ibja.isSample ? "sample, not IBJA" : "IBJA"}) · Net: <strong>${evalRes.ornamentGrams} g</strong> ornaments, <strong>${evalRes.coinGrams} g</strong> coins · Est. Value: <strong>${inr(evalRes.totalValue)}</strong>
       </div>
       <div class="actions-stack">
         <button type="button" class="btn-primary" id="btn-gold-next" ${evalRes.exceedsOrnamentCap || evalRes.exceedsCoinCap || invalidItems.length > 0 || evalRes.totalValue <= 0 ? "disabled" : ""}>${t("seeEstimate")}</button>
@@ -662,7 +773,11 @@
 
     const ibjaBadge = ibja.isSample
       ? `<span class="badge badge-sample">sample, not IBJA</span>`
-      : `<span class="badge badge-live">IBJA ${ibja.fetchedDate}</span>`;
+      : `<span class="badge badge-live">IBJA ${esc(ibja.fetchedDate)}</span>`;
+
+    const belowMinHtml = bulletMax.belowMinimum && emiMax.belowMinimum
+      ? `<div class="error-box">Loan blocked: your gold supports at most ${inr(emiMax.maxPrincipal)}, which is below SwarnaCash's ${inr(RULES.MIN_LOAN_AMOUNT)} minimum loan. Add more gold on the previous step.</div>`
+      : "";
 
     let intlHtml = `<p class="muted">Loading international reference price...</p>`;
     if (market.xau && market.usdInr) {
@@ -688,7 +803,7 @@
           ${ibjaBadge}
         </div>
         <p class="muted" style="margin-top:4px;">
-          RBI Rule 2: Lower of previous day (${ibja.previousDay.date}) or ${ibja.daysUsedForAverage}-day average closing rate (${ibja.daysUsedForAverage} days used).
+          <strong>Gold rates as of ${esc(ibja.fetchedDate)}</strong> · RBI Rule 2: lower of previous day (${esc(ibja.previousDay.date)}) or ${ibja.daysUsedForAverage}-day average (${ibja.daysUsedForAverage} days used).
         </p>
         <div class="info-grid">
           <div class="info-box"><div class="info-label">Gold Value (V)</div><div class="info-value">${inr(evalRes.totalValue)}</div></div>
@@ -697,21 +812,37 @@
           <div class="info-box"><div class="info-label">Max EMI Loan</div><div class="info-value">${inr(emiMax.maxPrincipal)}</div></div>
         </div>
       </section>
+      ${belowMinHtml}
       <section class="card">${intlHtml}</section>
       <div class="actions-stack">
-        <button type="button" class="btn-primary" id="btn-estimate-next">${t("configureOffer")}</button>
+        <button type="button" class="btn-primary" id="btn-estimate-next" ${bulletMax.belowMinimum && emiMax.belowMinimum ? "disabled" : ""}>${t("configureOffer")}</button>
       </div>
     `;
   }
 
   function renderOffer() {
     loadIbjaRates();
+    const ibja = getActiveIbja();
     const evalRes = getCurrentGoldEval(false);
     const req = state.loanRequest;
     const cap = RULES.computeMaxPrincipal({ valueV: evalRes.totalValue, annualRate: CFG.annualInterestRate, months: req.months, mode: req.mode });
 
-    const maxP = Math.max(10000, cap.maxPrincipal);
-    const clampedP = Math.min(maxP, Math.max(10000, req.amount));
+    if (cap.belowMinimum) {
+      return `
+        <section class="card">
+          <h2>${stepTitle("offer")}</h2>
+          <div class="error-box" style="margin-top:8px;">
+            Loan blocked: maximum eligible principal (${inr(cap.maxPrincipal)}) is below the ${inr(RULES.MIN_LOAN_AMOUNT)} minimum loan for ${req.mode.toUpperCase()} (${req.months}m).
+          </div>
+        </section>
+        <div class="actions-stack">
+          <button type="button" class="btn-secondary" id="btn-offer-back-gold">Update Gold Items</button>
+        </div>
+      `;
+    }
+
+    const maxP = cap.maxPrincipal;
+    const clampedP = Math.min(maxP, Math.max(RULES.MIN_LOAN_AMOUNT, req.amount));
     if (clampedP !== req.amount) {
       req.amount = clampedP;
       saveState();
@@ -722,22 +853,21 @@
       annualRate: CFG.annualInterestRate,
       months: req.months,
       feeRate: CFG.processingFeeRate,
-      mode: req.mode
+      mode: req.mode,
+      startDate: todayIso()
     });
-
-    const repayCapHtml = quote.requiresRepaymentCapacity
-      ? `<div class="compliance-box">
-           <strong>RBI Rule 5: Repayment-Capacity Assessment (&gt; Rs 2.5L)</strong>
-           <div class="field-group">
-             <label for="inp-income">Verified Monthly Household Income (Rs)</label>
-             <input id="inp-income" type="number" value="${req.monthlyIncome}" />
-           </div>
-         </div>`
-      : "";
+    const capCheck = RULES.checkRepaymentCapacity({
+      totalRepayable: quote.totalRepayable,
+      monthlyEmi: quote.monthlyEmi,
+      months: req.months,
+      mode: req.mode,
+      monthlyIncome: req.monthlyIncome
+    });
 
     return `
       <section class="card">
         <h2>${stepTitle("offer")}</h2>
+        <p class="muted" style="margin-top:3px;">Gold rates as of <strong>${esc(ibja.fetchedDate)}</strong></p>
         <div class="segmented" style="margin-top:8px;">
           <button type="button" class="seg-btn ${req.mode === "bullet" ? "active" : ""}" id="btn-mode-bullet">Bullet (At Maturity)</button>
           <button type="button" class="seg-btn ${req.mode === "emi" ? "active" : ""}" id="btn-mode-emi">Monthly EMI</button>
@@ -745,9 +875,9 @@
         <div class="field-group">
           <div style="display:flex;justify-content:space-between;">
             <label for="rng-amount">Loan Amount</label>
-            <strong>${inr(clampedP)}</strong>
+            <strong id="lbl-offer-amt">${inr(clampedP)}</strong>
           </div>
-          <input id="rng-amount" type="range" min="10000" max="${maxP}" step="1000" value="${clampedP}" />
+          <input id="rng-amount" type="range" min="${RULES.MIN_LOAN_AMOUNT}" max="${maxP}" step="1000" value="${clampedP}" />
           <div style="display:flex;justify-content:space-between;font-size:0.74rem;color:var(--text-muted);">
             <span>Rs 10,000</span><span>Max ${inr(maxP)}</span>
           </div>
@@ -758,7 +888,7 @@
             ${[3, 6, 9, 12].map((m) => `<option value="${m}" ${req.months === m ? "selected" : ""}>${m} Months</option>`).join("")}
           </select>
         </div>
-        <table class="kv-table">
+        <table class="kv-table" id="offer-quote-table">
           <tr><td>Interest (12% p.a.)</td><td>${inr(quote.interest)}</td></tr>
           <tr><td>Processing Fee (0.5%)</td><td>${inr(quote.fee)}</td></tr>
           ${req.mode === "emi" ? `<tr><td>Monthly EMI</td><td>${inr(quote.monthlyEmi)}/mo</td></tr>` : ""}
@@ -767,9 +897,25 @@
           <tr><td>Net Disbursed to Bank</td><td>${inr(quote.netDisbursal)}</td></tr>
         </table>
       </section>
-      ${repayCapHtml}
+      <div id="offer-repay-cap">
+        ${
+          capCheck.required
+            ? `<div class="compliance-box">
+                 <strong>RBI Rule 5: Repayment-Capacity Assessment (&gt; Rs 2.5L)</strong>
+                 <div class="field-group">
+                   <label for="inp-income">Verified Monthly Household Income (Rs)</label>
+                   <input id="inp-income" type="number" min="0" value="${esc(req.monthlyIncome)}" />
+                 </div>
+                 <p class="muted" style="margin-top:6px;">
+                   Monthly burden: <strong>${inr(capCheck.monthlyBurden)}</strong> · Max allowed (50% prototype assumption): <strong>${inr(capCheck.maxAllowed)}</strong>
+                 </p>
+                 ${!capCheck.passed ? `<div class="error-box" style="margin-top:6px;">Blocked: monthly repayment exceeds 50% of household income (prototype assumption).</div>` : ""}
+               </div>`
+            : ""
+        }
+      </div>
       <div class="actions-stack">
-        <button type="button" class="btn-primary" id="btn-offer-next">${t("reviewKfs")}</button>
+        <button type="button" class="btn-primary" id="btn-offer-next" ${!capCheck.passed ? "disabled" : ""}>${t("reviewKfs")}</button>
       </div>
     `;
   }
@@ -782,7 +928,8 @@
       annualRate: CFG.annualInterestRate,
       months: req.months,
       feeRate: CFG.processingFeeRate,
-      mode: req.mode
+      mode: req.mode,
+      startDate: todayIso()
     });
 
     return `
@@ -794,18 +941,20 @@
           <tr><td>Interest (${req.months}m @ 12%)</td><td>${inr(quote.interest)}</td></tr>
           <tr><td>Processing Fee (0.5%)</td><td>${inr(quote.fee)}</td></tr>
           <tr><td>Total Repayable</td><td>${inr(quote.totalRepayable)}</td></tr>
-          <tr><td>APR</td><td>${quote.apr}%</td></tr>
+          <tr><td>Effective APR</td><td>${quote.apr}%</td></tr>
           <tr><td>Gold Value (V)</td><td>${inr(evalRes.totalValue)}</td></tr>
         </table>
+        <h3 style="margin-top:10px;">Repayment Schedule</h3>
+        ${renderScheduleTable(quote.schedule, 0)}
         <p class="muted" style="margin-top:8px;">
-          <strong>Cooling-off Period:</strong> ${CFG.coolingOffDays} days from disbursal to exit by repaying principal + proportionate APR without penalty.<br/>
-          <strong>Auction &amp; Release:</strong> Notice before auction; reserve price &ge; 90% of value (85% after 2 failed auctions); surplus refunded in 7 working days. Gold released same day / max 7 working days; Rs 5,000/day lender delay compensation.
+          ${esc(t("kfsCooling"))}<br/>
+          ${esc(t("kfsAuction"))}
         </p>
         <label class="check-card">
           <input type="checkbox" id="chk-ownership" ${state.ownershipDeclared ? "checked" : ""} />
           <div>
-            <div class="check-title">Ownership Declaration</div>
-            <div class="check-meta">I declare I am the sole lawful owner of all pledged gold ornaments/coins.</div>
+            <div class="check-title">${esc(t("kfsOwnershipTitle"))}</div>
+            <div class="check-meta">${esc(t("kfsOwnershipMeta"))}</div>
           </div>
         </label>
       </section>
@@ -817,6 +966,8 @@
 
   function renderSlot() {
     const slot = state.branchSlot;
+    const minDate = todayIso();
+    const dateInvalid = !slot.date || slot.date < minDate;
     return `
       <section class="card">
         <h2>${stepTitle("slot")}</h2>
@@ -830,7 +981,7 @@
           </select>
         </div>
         <div class="field-row">
-          <div class="field-group"><label for="inp-slot-date">Date</label><input id="inp-slot-date" type="text" value="${slot.date}" /></div>
+          <div class="field-group"><label for="inp-slot-date">Date</label><input id="inp-slot-date" type="date" min="${minDate}" value="${esc(slot.date)}" /></div>
           <div class="field-group">
             <label for="sel-slot-time">Time Slot</label>
             <select id="sel-slot-time">
@@ -840,24 +991,30 @@
             </select>
           </div>
         </div>
+        ${dateInvalid ? `<div class="error-box" style="margin-top:8px;">Select today or a future branch visit date.</div>` : ""}
       </section>
       <section class="pass-card">
         <div class="info-label">Digital Branch Booking Pass</div>
-        <h3 style="margin-top:4px;">${slot.bookingId}</h3>
-        <p class="muted" style="margin-top:4px;">${slot.branch}<br/>${slot.date} · ${slot.time}<br/>Carry original gold items &amp; phone.</p>
+        <h3 style="margin-top:4px;">${esc(slot.bookingId)}</h3>
+        <p class="muted" style="margin-top:4px;">${esc(slot.branch)}<br/>${esc(slot.date)} · ${esc(slot.time)}<br/>Carry original gold items &amp; phone.</p>
       </section>
       <div class="actions-stack">
-        <button type="button" class="btn-primary" id="btn-slot-next">${t("proceedBranch")}</button>
+        <button type="button" class="btn-primary" id="btn-slot-next" ${dateInvalid ? "disabled" : ""}>${t("proceedBranch")}</button>
       </div>
     `;
   }
 
   function renderBranch() {
     loadIbjaRates();
+    const ibja = getActiveIbja();
     if (!state.branchAssay.items) {
       state.branchAssay.items = state.goldItems.map((it) => ({ ...it }));
       saveState();
     }
+    const firstItem = state.branchAssay.items[0];
+    const dedNum = Number(firstItem.stoneGrams);
+    const dedInvalid = !Number.isFinite(dedNum) || dedNum < 0 || dedNum >= Number(firstItem.grossGrams);
+
     const evalAssay = getCurrentGoldEval(true);
     const cap = RULES.computeMaxPrincipal({ valueV: evalAssay.totalValue, annualRate: CFG.annualInterestRate, months: state.loanRequest.months, mode: state.loanRequest.mode });
     const finalAmount = Math.min(state.loanRequest.amount, cap.maxPrincipal);
@@ -871,7 +1028,7 @@
     }
 
     const certRows = evalAssay.items
-      .map((it) => `<tr><td>${it.name} (${it.purity})<br/><span style="font-size:0.73rem;color:var(--text-muted)">Gross ${it.grossGrams}g − Ded ${it.stoneGrams}g = ${it.netGrams}g</span></td><td>${inr(it.value)}</td></tr>`)
+      .map((it) => `<tr><td>${esc(it.name)} (${esc(it.purity)})<br/><span style="font-size:0.73rem;color:var(--text-muted)">Gross ${it.grossGrams}g − Ded ${it.stoneGrams}g = ${it.netGrams}g</span></td><td>${inr(it.value)}</td></tr>`)
       .join("");
 
     let verifyBanner = "";
@@ -885,17 +1042,19 @@
       <section class="card">
         <span class="badge badge-sim">Simulation: At the Branch</span>
         <h2 style="margin-top:6px;">${stepTitle("branch")}</h2>
-        <p class="muted" style="margin-top:4px;">${state.branchAssay.note}</p>
+        <p class="muted" style="margin-top:4px;">Gold rates as of <strong>${esc(ibja.fetchedDate)}</strong> · ${esc(state.branchAssay.note)}</p>
         <div class="field-group">
-          <label for="inp-assay-ded">Adjust Necklace Deduction (g) to test recalculation or tamper detection</label>
-          <input id="inp-assay-ded" type="number" step="0.1" min="0" max="5" value="${state.branchAssay.items[0].stoneGrams}" />
+          <label for="inp-assay-ded">Adjust Item 1 Deduction (g) to test recalculation or tamper detection</label>
+          <input id="inp-assay-ded" type="number" step="0.1" min="0" max="${firstItem.grossGrams}" value="${esc(firstItem.stoneGrams)}" />
         </div>
+        ${dedInvalid ? `<div class="error-box" style="margin-top:6px;">Deduction must be between 0 g and ${firstItem.grossGrams} g.</div>` : ""}
         <table class="kv-table">
           ${certRows}
           <tr><td><strong>Assayed Gold Value (V)</strong></td><td><strong>${inr(evalAssay.totalValue)}</strong></td></tr>
           <tr><td>Recalculated Max Eligible</td><td>${inr(cap.maxPrincipal)} (${cap.ltvSlab}% LTV)</td></tr>
           <tr><td>Your Sanctioned Loan</td><td>${inr(finalAmount)}</td></tr>
         </table>
+        ${cap.belowMinimum ? `<div class="error-box" style="margin-top:8px;">Blocked: Assayed value supports less than Rs 10,000 minimum loan.</div>` : ""}
       </section>
 
       <section class="card">
@@ -903,13 +1062,13 @@
         <div class="hash-box">${state.branchAssay.certHash || "Computing SHA-256..."}</div>
         <div class="field-row" style="margin-top:8px;">
           <button type="button" class="btn-secondary" id="btn-verify-cert">Verify</button>
-          <button type="button" class="btn-gold" id="btn-reissue-cert">Re-issue Fingerprint</button>
+          <button type="button" class="btn-gold" id="btn-reissue-cert">Re-issue Fingerprint (Demo Only)</button>
         </div>
         ${verifyBanner}
       </section>
 
       <div class="actions-stack">
-        <button type="button" class="btn-primary" id="btn-branch-next">${t("confirmAssay")}</button>
+        <button type="button" class="btn-primary" id="btn-branch-next" ${dedInvalid || cap.belowMinimum ? "disabled" : ""}>${t("confirmAssay")}</button>
       </div>
     `;
   }
@@ -918,7 +1077,7 @@
     const evalAssay = getCurrentGoldEval(true);
     const cap = RULES.computeMaxPrincipal({ valueV: evalAssay.totalValue, annualRate: CFG.annualInterestRate, months: state.loanRequest.months, mode: state.loanRequest.mode });
     const finalP = Math.min(state.loanRequest.amount, cap.maxPrincipal);
-    const quote = RULES.computeLoanQuote({ principal: finalP, annualRate: CFG.annualInterestRate, months: state.loanRequest.months, feeRate: CFG.processingFeeRate, mode: state.loanRequest.mode });
+    const quote = RULES.computeLoanQuote({ principal: finalP, annualRate: CFG.annualInterestRate, months: state.loanRequest.months, feeRate: CFG.processingFeeRate, mode: state.loanRequest.mode, startDate: todayIso() });
 
     return `
       <section class="card">
@@ -931,7 +1090,7 @@
         <div class="demo-otp-pill">Demo e-Sign OTP: 123456</div>
         <div class="field-group">
           <label for="inp-esign-otp">Enter e-Sign OTP</label>
-          <input id="inp-esign-otp" type="text" maxlength="6" value="${state.esignOtp}" />
+          <input id="inp-esign-otp" type="text" maxlength="6" value="${esc(state.esignOtp)}" />
         </div>
         <div id="esign-err"></div>
       </section>
@@ -953,16 +1112,16 @@
         </div>
         <p class="muted" style="margin-top:4px;">RBI Rule 9: Money is disbursed only into the borrower's own bank account.</p>
         <div class="field-row" style="margin-top:6px;">
-          <div class="field-group"><label for="inp-ifsc">IFSC Code</label><input id="inp-ifsc" type="text" maxlength="11" value="${state.ifsc}" /></div>
+          <div class="field-group"><label for="inp-ifsc">IFSC Code</label><input id="inp-ifsc" type="text" maxlength="11" value="${esc(state.ifsc)}" /></div>
           <div class="field-group" style="justify-content:flex-end;"><button type="button" class="btn-secondary" id="btn-ifsc-lookup">Lookup IFSC</button></div>
         </div>
         <div class="info-grid">
-          <div class="info-box"><div class="info-label">Bank</div><div class="info-value">${state.bankName}</div></div>
-          <div class="info-box"><div class="info-label">Branch</div><div class="info-value">${state.bankBranch}</div></div>
+          <div class="info-box"><div class="info-label">Bank</div><div class="info-value">${esc(state.bankName)}</div></div>
+          <div class="info-box"><div class="info-label">Branch</div><div class="info-value">${esc(state.bankBranch)}</div></div>
         </div>
-        <div class="field-group"><label for="inp-acct">Sample Account Number</label><input id="inp-acct" type="text" value="${state.accountNumber}" /></div>
-        <div class="field-group"><label for="inp-upi">Linked UPI ID</label><input id="inp-upi" type="text" value="${state.upiId}" /></div>
-        <div id="bank-err">${state.ifscError ? `<div class="error-box" style="margin-top:8px;">${state.ifscError}</div>` : ""}</div>
+        <div class="field-group"><label for="inp-acct">Sample Account Number</label><input id="inp-acct" type="text" value="${esc(state.accountNumber)}" /></div>
+        <div class="field-group"><label for="inp-upi">Linked UPI ID</label><input id="inp-upi" type="text" value="${esc(state.upiId)}" /></div>
+        <div id="bank-err">${state.ifscError ? `<div class="error-box" style="margin-top:8px;">${esc(state.ifscError)}</div>` : ""}</div>
       </section>
       <div class="actions-stack">
         <button type="button" class="btn-primary" id="btn-bank-next">${t("disburseUpi")}</button>
@@ -974,7 +1133,14 @@
     const evalAssay = getCurrentGoldEval(true);
     const cap = RULES.computeMaxPrincipal({ valueV: evalAssay.totalValue, annualRate: CFG.annualInterestRate, months: state.loanRequest.months, mode: state.loanRequest.mode });
     const finalP = Math.min(state.loanRequest.amount, cap.maxPrincipal);
-    const quote = RULES.computeLoanQuote({ principal: finalP, annualRate: CFG.annualInterestRate, months: state.loanRequest.months, feeRate: CFG.processingFeeRate, mode: state.loanRequest.mode });
+    const quote = RULES.computeLoanQuote({
+      principal: finalP,
+      annualRate: CFG.annualInterestRate,
+      months: state.loanRequest.months,
+      feeRate: CFG.processingFeeRate,
+      mode: state.loanRequest.mode,
+      startDate: state.payout.disbursedDate
+    });
 
     return `
       <section class="card">
@@ -986,13 +1152,13 @@
           </div>
           <span class="badge badge-live">UPI Transfer Successful</span>
           <h2>${inr(quote.netDisbursal)} Credited</h2>
-          <p class="muted">Sent to <strong>${state.upiId}</strong> (${state.bankName})</p>
+          <p class="muted">Sent to <strong>${esc(state.upiId)}</strong> (${esc(state.bankName)})</p>
         </div>
         <table class="kv-table">
-          <tr><td>UPI Reference (UTR)</td><td>${state.payout.utr}</td></tr>
+          <tr><td>UPI Reference (UTR)</td><td>${esc(state.payout.utr)}</td></tr>
+          <tr><td>Disbursal Date</td><td>${esc(state.payout.disbursedDate)}</td></tr>
           <tr><td>Sanctioned Principal</td><td>${inr(quote.principal)}</td></tr>
           <tr><td>Processing Fee Deducted</td><td>${inr(quote.fee)}</td></tr>
-          <tr><td>Timestamp</td><td>${state.payout.disbursedAt}</td></tr>
         </table>
       </section>
       <div class="actions-stack">
@@ -1005,37 +1171,98 @@
     const evalAssay = getCurrentGoldEval(true);
     const cap = RULES.computeMaxPrincipal({ valueV: evalAssay.totalValue, annualRate: CFG.annualInterestRate, months: state.loanRequest.months, mode: state.loanRequest.mode });
     const finalP = Math.min(state.loanRequest.amount, cap.maxPrincipal);
-    const quote = RULES.computeLoanQuote({ principal: finalP, annualRate: CFG.annualInterestRate, months: state.loanRequest.months, feeRate: CFG.processingFeeRate, mode: state.loanRequest.mode });
-    const currentLtv = evalAssay.totalValue > 0 ? ((quote.totalRepayable / evalAssay.totalValue) * 100).toFixed(1) : "0.0";
+    const quote = RULES.computeLoanQuote({
+      principal: finalP,
+      annualRate: CFG.annualInterestRate,
+      months: state.loanRequest.months,
+      feeRate: CFG.processingFeeRate,
+      mode: state.loanRequest.mode,
+      startDate: state.payout.disbursedDate
+    });
 
-    const statusBanner = state.loanClosed
+    const mgmt = state.loanMgmt;
+    const isEmi = state.loanRequest.mode === "emi";
+    const schedule = quote.schedule;
+    const emisPaid = mgmt.closed ? schedule.length : mgmt.emisPaid;
+    const outstandingPrincipal = mgmt.closed
+      ? 0
+      : emisPaid === 0
+      ? quote.principal
+      : schedule[emisPaid - 1].closing;
+    const nextRow = !mgmt.closed && emisPaid < schedule.length ? schedule[emisPaid] : null;
+    const currentLtv = evalAssay.totalValue > 0 && !mgmt.closed
+      ? ((outstandingPrincipal / evalAssay.totalValue) * 100).toFixed(1)
+      : "0.0";
+
+    const earlyQuote = RULES.computeEarlyClosure({
+      outstandingPrincipal,
+      annualRate: CFG.annualInterestRate,
+      daysElapsed: Math.max(1, mgmt.simulatedDaysElapsed || 15)
+    });
+
+    const receiptHtml = mgmt.lastReceipt
+      ? `<div class="success-box">
+           <strong>Payment Receipt (${esc(mgmt.lastReceipt.utr)})</strong><br/>
+           Paid ${inr(mgmt.lastReceipt.amount)} on ${esc(mgmt.lastReceipt.date)} (${esc(mgmt.lastReceipt.label)}).
+         </div>`
+      : "";
+
+    const releaseBanner = mgmt.closed && outstandingPrincipal === 0
       ? `<div class="success-box">
            <strong>Gold ready for collection!</strong><br/>
-           Full repayment received. Collect your assayed gold at ${state.branchSlot.branch} today (max 7 working days; Rs 5,000/day lender delay compensation).
+           Balance is Rs 0 (${esc(mgmt.closureReason || "Full repayment")}). Collect your assayed gold at ${esc(state.branchSlot.branch)} today (max 7 working days; Rs 5,000/day lender delay compensation).
          </div>`
       : `<div class="compliance-box">
-           <strong>LTV Monitoring Active:</strong> Current LTV is ${currentLtv}% (within ${cap.ltvSlab}% slab).
+           <strong>Gold Custody:</strong> Pledged gold stays safely in-branch until balance reaches Rs 0. Current LTV: ${currentLtv}% (max ${cap.ltvSlab}%).
          </div>`;
+
+    const autoPayHtml = isEmi && !mgmt.closed
+      ? `<section class="card">
+           <h3>Simulated UPI AutoPay</h3>
+           <label class="check-card">
+             <input type="checkbox" id="chk-autopay" ${mgmt.autoPayConsent ? "checked" : ""} />
+             <div>
+               <div class="check-title">AutoPay Mandate Consent</div>
+               <div class="check-meta">Debit ${inr(nextRow ? nextRow.emi : quote.monthlyEmi)} monthly from ${esc(state.upiId)}. Cancel anytime.</div>
+             </div>
+           </label>
+           <div class="field-row" style="margin-top:8px;">
+             <button type="button" class="btn-secondary" id="btn-toggle-autopay" ${!mgmt.autoPayConsent && !mgmt.autoPayEnabled ? "disabled" : ""}>
+               ${mgmt.autoPayEnabled ? "Cancel AutoPay" : "Enable AutoPay"}
+             </button>
+             <button type="button" class="btn-gold" id="btn-sim-due">Simulate Next Due Date</button>
+           </div>
+         </section>`
+      : "";
 
     return `
       <section class="card">
         <div style="display:flex;justify-content:space-between;align-items:center;">
           <h2>${stepTitle("myloan")}</h2>
-          <span class="badge ${state.loanClosed ? "badge-live" : ""}">${state.loanClosed ? "Closed" : "Active"}</span>
+          <span class="badge ${mgmt.closed ? "badge-live" : ""}">${mgmt.closed ? "Closed" : "Active"}</span>
         </div>
         <div class="info-grid">
-          <div class="info-box"><div class="info-label">Outstanding</div><div class="info-value">${state.loanClosed ? "Rs 0" : inr(quote.totalRepayable)}</div></div>
-          <div class="info-box"><div class="info-label">Due Date</div><div class="info-value">2027-12-16</div></div>
-          <div class="info-box"><div class="info-label">Current LTV</div><div class="info-value">${state.loanClosed ? "0%" : currentLtv + "%"}</div></div>
-          <div class="info-box"><div class="info-label">Gold Value</div><div class="info-value">${inr(evalAssay.totalValue)}</div></div>
+          <div class="info-box"><div class="info-label">Outstanding Principal</div><div class="info-value">${inr(outstandingPrincipal)}</div></div>
+          <div class="info-box"><div class="info-label">Current LTV</div><div class="info-value">${currentLtv}%</div></div>
+          <div class="info-box"><div class="info-label">${isEmi ? "Next EMI" : "Maturity Payment"}</div><div class="info-value">${nextRow ? inr(nextRow.emi) : "Rs 0"}</div></div>
+          <div class="info-box"><div class="info-label">Next Due Date</div><div class="info-value">${nextRow ? esc(nextRow.dueDate) : "Paid"}</div></div>
         </div>
+        ${isEmi ? `<p class="muted" style="margin-top:8px;">EMIs Paid: <strong>${emisPaid} / ${schedule.length}</strong></p>` : ""}
+        <h3 style="margin-top:10px;">Repayment Schedule</h3>
+        ${renderScheduleTable(schedule, emisPaid)}
       </section>
-      ${statusBanner}
+      ${receiptHtml}
+      ${autoPayHtml}
+      ${releaseBanner}
       <div class="actions-stack">
         ${
-          state.loanClosed
+          mgmt.closed
             ? `<button type="button" class="btn-primary" id="btn-myloan-restart">${t("startNew")}</button>`
-            : `<button type="button" class="btn-primary" id="btn-repay-loan">${t("repayLoan")} (${inr(quote.totalRepayable)})</button>`
+            : `${isEmi && nextRow ? `<button type="button" class="btn-primary" id="btn-pay-emi">${t("payEmi")} (${inr(nextRow.emi)})</button>` : ""}
+               <button type="button" class="${isEmi ? "btn-secondary" : "btn-primary"}" id="btn-early-close">
+                 ${isEmi ? `${t("earlyClose")} (${inr(earlyQuote.totalPayable)})` : `${t("repayLoan")} (${inr(quote.totalRepayable)})`}
+               </button>
+               ${isEmi ? `<p class="muted" style="text-align:center;font-size:0.74rem;">Prototype assumption: early closure = outstanding principal + interest to date, zero charge.</p>` : ""}`
         }
       </div>
     `;
@@ -1059,7 +1286,7 @@
       resultHtml = `
         <div class="field-group">
           <label for="inp-chk-coins">Total Gold Coin Weight (g)</label>
-          <input id="inp-chk-coins" type="number" min="1" max="200" value="${state.checkerCoinGrams}" />
+          <input id="inp-chk-coins" type="number" min="1" max="200" value="${esc(state.checkerCoinGrams)}" />
         </div>
         <div class="${ok ? "success-box" : "error-box"}" style="margin-top:10px;">
           <strong>${ok ? "Yes — Eligible Collateral" : "Exceeds 50 g RBI Cap"}</strong><br/>
@@ -1088,14 +1315,14 @@
             ${badge}
           </div>
           <select id="sel-mf">
-            ${funds.map((f) => `<option value="${f.schemeCode}" ${String(f.schemeCode) === selectedCode ? "selected" : ""}>${f.schemeName}</option>`).join("")}
+            ${funds.map((f) => `<option value="${f.schemeCode}" ${String(f.schemeCode) === selectedCode ? "selected" : ""}>${esc(f.schemeName)}</option>`).join("")}
           </select>
         </div>
         ${
           navInfo
             ? `<div class="info-grid">
-                 <div class="info-box"><div class="info-label">Latest NAV</div><div class="info-value">Rs ${navInfo.nav}</div></div>
-                 <div class="info-box"><div class="info-label">NAV Date</div><div class="info-value">${navInfo.date}</div></div>
+                 <div class="info-box"><div class="info-label">Latest NAV</div><div class="info-value">Rs ${esc(navInfo.nav)}</div></div>
+                 <div class="info-box"><div class="info-label">NAV Date</div><div class="info-value">${esc(navInfo.date)}</div></div>
                </div>`
             : `<p class="muted" style="margin-top:6px;">Fetching latest NAV...</p>`
         }
@@ -1127,11 +1354,9 @@
     `;
   }
 
-  function renderLenderView() {
-    const drop = state.lenderDropPct;
+  function computeLenderRows(drop) {
     const factor = 1 - drop / 100;
     const loans = META.samplePortfolio;
-
     let totalBook = 0;
     let npaBook = 0;
     let breachCount = 0;
@@ -1179,7 +1404,12 @@
       })
       .join("");
 
-    const grossNpaPct = ((npaBook / totalBook) * 100).toFixed(2);
+    return { totalBook, npaBook, breachCount, buckets, rowsHtml, grossNpaPct: ((npaBook / totalBook) * 100).toFixed(2) };
+  }
+
+  function renderLenderView() {
+    const drop = state.lenderDropPct;
+    const res = computeLenderRows(drop);
 
     return `
       <section class="card">
@@ -1188,29 +1418,29 @@
         <div class="field-group">
           <div style="display:flex;justify-content:space-between;">
             <label for="rng-drop">Gold price falls</label>
-            <strong>-${drop}%</strong>
+            <strong id="lbl-drop-pct">-${drop}%</strong>
           </div>
           <input id="rng-drop" type="range" min="0" max="25" step="1" value="${drop}" />
         </div>
         <div class="info-grid">
-          <div class="info-box"><div class="info-label">Portfolio (12 Loans)</div><div class="info-value">${inr(totalBook)}</div></div>
-          <div class="info-box"><div class="info-label">LTV Breaches</div><div class="info-value">${breachCount} / 12</div></div>
+          <div class="info-box"><div class="info-label">Portfolio (12 Loans)</div><div class="info-value">${inr(res.totalBook)}</div></div>
+          <div class="info-box"><div class="info-label">LTV Breaches</div><div class="info-value" id="lbl-breach-count">${res.breachCount} / 12</div></div>
         </div>
       </section>
 
       <section class="card">
         <h3>Credit-Risk Panel</h3>
         <div class="info-grid">
-          <div class="info-box"><div class="info-label">Gross NPA % (90+ DPD)</div><div class="info-value">${grossNpaPct}%</div></div>
-          <div class="info-box"><div class="info-label">0 DPD / Current</div><div class="info-value">${buckets.d0} loans</div></div>
-          <div class="info-box"><div class="info-label">1–30 DPD</div><div class="info-value">${buckets.d30} loans</div></div>
-          <div class="info-box"><div class="info-label">31–90 / 90+ DPD</div><div class="info-value">${buckets.d90} / ${buckets.d90plus} loans</div></div>
+          <div class="info-box"><div class="info-label">Gross NPA % (90+ DPD)</div><div class="info-value">${res.grossNpaPct}%</div></div>
+          <div class="info-box"><div class="info-label">0 DPD / Current</div><div class="info-value">${res.buckets.d0} loans</div></div>
+          <div class="info-box"><div class="info-label">1–30 DPD</div><div class="info-value">${res.buckets.d30} loans</div></div>
+          <div class="info-box"><div class="info-label">31–90 / 90+ DPD</div><div class="info-value">${res.buckets.d90} / ${res.buckets.d90plus} loans</div></div>
         </div>
       </section>
 
       <section class="card">
         <h3>Loan Book (12 Sample Accounts)</h3>
-        <div class="lender-list">${rowsHtml}</div>
+        <div class="lender-list" id="lender-rows-box">${res.rowsHtml}</div>
       </section>
     `;
   }
@@ -1228,7 +1458,7 @@
       <section class="card">
         <h3>15-Step Journey &amp; RBI 2025 Rules</h3>
         <p class="muted" style="margin-top:6px;">
-          Covers Welcome, Mobile OTP, Simulated e-KYC/PAN, Live PIN Address, Granular Consent, Collateral Entry, Live IBJA Valuation, Offer &amp; APR, Key Fact Statement, Branch Slot, Simulated Assaying (with SHA-256 certificate), OTP e-Sign, Live IFSC Bank Verification, UPI Payout, and My Loan closure.
+          Covers Welcome, Mobile OTP, Simulated e-KYC/PAN, Live PIN Address, Granular Consent, Collateral Entry, Live IBJA Valuation, Offer &amp; IRR-based APR, Key Fact Statement with full schedule, Branch Slot, Simulated Assaying (with SHA-256 certificate), OTP e-Sign, Live IFSC Bank Verification, UPI Payout, and My Loan EMI/AutoPay/Early Closure.
         </p>
         <p class="muted" style="margin-top:6px;">
           References: <a href="https://www.rbi.org.in/Scripts/NotificationUser.aspx?Id=12859" target="_blank" rel="noopener">RBI Gold &amp; Silver Collateral Directions, 2025 (RBI/2025-26/47)</a> ·
@@ -1239,7 +1469,7 @@
       <section class="card">
         <h3>What Is Simulated</h3>
         <p class="muted" style="margin-top:6px;">
-          OTP verification (123456), Aadhaar/DigiLocker e-KYC, PAN check, Account Aggregator consent artefacts, branch assaying counter, Aadhaar OTP e-Sign, and NPCI UPI settlement are simulated. Live APIs used: India Post PIN, Razorpay IFSC, Gold-API XAU, Frankfurter USD/INR, and MFAPI Gold ETF NAVs.
+          OTP verification (123456), Aadhaar/DigiLocker e-KYC, PAN check, Account Aggregator consent artefacts, branch assaying counter, Aadhaar OTP e-Sign, NPCI UPI settlement, and UPI AutoPay are simulated. Live APIs used: India Post PIN, Razorpay IFSC, Gold-API XAU, Frankfurter USD/INR, and MFAPI Gold ETF NAVs.
         </p>
       </section>
 
@@ -1258,7 +1488,7 @@
     `;
   }
 
-  // ---- Render & Bind ----
+  // ---- Main Render & Event Binding ----
 
   const mainEl = document.getElementById("app-main");
   const backBtn = document.getElementById("btn-back");
@@ -1324,7 +1554,8 @@
     };
 
     const screenHtml = (renderers[step.id] || renderWelcome)();
-    mainEl.innerHTML = `<div class="screen-enter" style="display:flex;flex-direction:column;gap:12px;flex:1;">${renderBehindTheScreen(step.id)}${screenHtml}</div>`;
+    // Improvement 17: Behind the Screen at the bottom of each page
+    mainEl.innerHTML = `<div class="screen-enter" style="display:flex;flex-direction:column;gap:12px;flex:1;">${screenHtml}${renderBehindTheScreen(step.id)}</div>`;
     mainEl.scrollTop = 0;
 
     const bToggle = document.getElementById("btn-behind-toggle");
@@ -1367,10 +1598,71 @@
 
   function bindLenderEvents() {
     document.getElementById("rng-drop").oninput = (e) => {
-      state.lenderDropPct = Number(e.target.value);
+      const drop = Number(e.target.value);
+      state.lenderDropPct = drop;
       saveState();
-      render();
+      const res = computeLenderRows(drop);
+      document.getElementById("lbl-drop-pct").textContent = `-${drop}%`;
+      document.getElementById("lbl-breach-count").textContent = `${res.breachCount} / 12`;
+      document.getElementById("lender-rows-box").innerHTML = res.rowsHtml;
     };
+  }
+
+  function updateOfferLiveDom() {
+    const req = state.loanRequest;
+    const quote = RULES.computeLoanQuote({
+      principal: req.amount,
+      annualRate: CFG.annualInterestRate,
+      months: req.months,
+      feeRate: CFG.processingFeeRate,
+      mode: req.mode,
+      startDate: todayIso()
+    });
+    const capCheck = RULES.checkRepaymentCapacity({
+      totalRepayable: quote.totalRepayable,
+      monthlyEmi: quote.monthlyEmi,
+      months: req.months,
+      mode: req.mode,
+      monthlyIncome: req.monthlyIncome
+    });
+
+    document.getElementById("lbl-offer-amt").textContent = inr(req.amount);
+    document.getElementById("offer-quote-table").innerHTML = `
+      <tr><td>Interest (12% p.a.)</td><td>${inr(quote.interest)}</td></tr>
+      <tr><td>Processing Fee (0.5%)</td><td>${inr(quote.fee)}</td></tr>
+      ${req.mode === "emi" ? `<tr><td>Monthly EMI</td><td>${inr(quote.monthlyEmi)}/mo</td></tr>` : ""}
+      <tr><td>Total Repayable</td><td>${inr(quote.totalRepayable)}</td></tr>
+      <tr><td>Effective APR</td><td>${quote.apr}% p.a.</td></tr>
+      <tr><td>Net Disbursed to Bank</td><td>${inr(quote.netDisbursal)}</td></tr>
+    `;
+
+    const capBox = document.getElementById("offer-repay-cap");
+    if (capCheck.required) {
+      capBox.innerHTML = `
+        <div class="compliance-box">
+          <strong>RBI Rule 5: Repayment-Capacity Assessment (&gt; Rs 2.5L)</strong>
+          <div class="field-group">
+            <label for="inp-income">Verified Monthly Household Income (Rs)</label>
+            <input id="inp-income" type="number" min="0" value="${esc(req.monthlyIncome)}" />
+          </div>
+          <p class="muted" style="margin-top:6px;">
+            Monthly burden: <strong>${inr(capCheck.monthlyBurden)}</strong> · Max allowed (50% prototype assumption): <strong>${inr(capCheck.maxAllowed)}</strong>
+          </p>
+          ${!capCheck.passed ? `<div class="error-box" style="margin-top:6px;">Blocked: monthly repayment exceeds 50% of household income (prototype assumption).</div>` : ""}
+        </div>
+      `;
+      const incEl = document.getElementById("inp-income");
+      if (incEl) {
+        incEl.oninput = (ev) => {
+          state.loanRequest.monthlyIncome = Number(ev.target.value) || 0;
+          saveState();
+          updateOfferLiveDom();
+        };
+      }
+    } else {
+      capBox.innerHTML = "";
+    }
+    document.getElementById("btn-offer-next").disabled = !capCheck.passed;
   }
 
   function bindStepEvents(stepId) {
@@ -1379,8 +1671,7 @@
         const keepLang = state.lang;
         state = createDefaultState();
         state.lang = keepLang;
-        state.consents = { kyc: true, appraisal: true, payout: true };
-        state.ownershipDeclared = true;
+        // Improvement 15: do NOT pre-tick consents or ownership
         saveState();
         navigateTo("mobile");
       };
@@ -1396,6 +1687,7 @@
         }
         state.mobile = mob;
         state.mobileOtp = otp;
+        state.mobileVerified = true;
         saveState();
         navigateTo("kyc");
       };
@@ -1409,6 +1701,7 @@
         }
         state.ekycOtp = otp;
         state.pan = pan;
+        state.kycVerified = true;
         saveState();
         navigateTo("address");
       };
@@ -1428,6 +1721,7 @@
         state.pincode = pin;
         state.street = street;
         state.pincodeError = "";
+        state.addressVerified = true;
         saveState();
         navigateTo("consent");
       };
@@ -1449,6 +1743,7 @@
           const i = Number(e.target.dataset.idx);
           state.goldItems[i].category = e.target.value;
           state.goldItems[i].purity = e.target.value === "coin" ? "999" : "916";
+          resetAssayAndDownstream();
           saveState();
           render();
         };
@@ -1456,20 +1751,24 @@
       mainEl.querySelectorAll(".inp-purity").forEach((el) => {
         el.onchange = (e) => {
           state.goldItems[Number(e.target.dataset.idx)].purity = e.target.value;
+          resetAssayAndDownstream();
           saveState();
           render();
         };
       });
       mainEl.querySelectorAll(".inp-name").forEach((el) => {
-        el.oninput = (e) => {
+        el.onchange = (e) => {
           state.goldItems[Number(e.target.dataset.idx)].name = e.target.value;
+          resetAssayAndDownstream();
           saveState();
+          render();
         };
       });
       mainEl.querySelectorAll(".inp-gross").forEach((el) => {
         el.onchange = (e) => {
           const val = Number(e.target.value);
           state.goldItems[Number(e.target.dataset.idx)].grossGrams = Number.isFinite(val) ? val : 0;
+          resetAssayAndDownstream();
           saveState();
           render();
         };
@@ -1478,6 +1777,7 @@
         el.onchange = (e) => {
           const val = Number(e.target.value);
           state.goldItems[Number(e.target.dataset.idx)].stoneGrams = Number.isFinite(val) ? val : -1;
+          resetAssayAndDownstream();
           saveState();
           render();
         };
@@ -1490,6 +1790,7 @@
           const reader = new FileReader();
           reader.onload = () => {
             state.goldItems[idx].photoDataUrl = reader.result;
+            resetAssayAndDownstream();
             saveState();
             render();
           };
@@ -1499,41 +1800,79 @@
       mainEl.querySelectorAll("[data-remove]").forEach((el) => {
         el.onclick = (e) => {
           state.goldItems.splice(Number(e.target.dataset.remove), 1);
+          resetAssayAndDownstream();
           saveState();
           render();
         };
       });
       document.getElementById("btn-add-item").onclick = () => {
         state.goldItems.push({ id: "item-" + Date.now(), name: "Gold Ring", category: "jewellery", purity: "916", grossGrams: 4.0, stoneGrams: 0, photoDataUrl: "" });
+        resetAssayAndDownstream();
         saveState();
         render();
       };
-      document.getElementById("btn-gold-next").onclick = () => navigateTo("estimate");
+      document.getElementById("btn-gold-next").onclick = () => {
+        state.goldConfirmed = true;
+        saveState();
+        navigateTo("estimate");
+      };
     } else if (stepId === "estimate") {
-      document.getElementById("btn-estimate-next").onclick = () => navigateTo("offer");
+      document.getElementById("btn-estimate-next").onclick = () => {
+        state.estimateConfirmed = true;
+        saveState();
+        navigateTo("offer");
+      };
     } else if (stepId === "offer") {
+      const backGoldBtn = document.getElementById("btn-offer-back-gold");
+      if (backGoldBtn) {
+        backGoldBtn.onclick = () => navigateTo("gold");
+        return;
+      }
       document.getElementById("btn-mode-bullet").onclick = () => { state.loanRequest.mode = "bullet"; saveState(); render(); };
       document.getElementById("btn-mode-emi").onclick = () => { state.loanRequest.mode = "emi"; saveState(); render(); };
-      document.getElementById("rng-amount").oninput = (e) => { state.loanRequest.amount = Number(e.target.value); saveState(); render(); };
+      document.getElementById("rng-amount").oninput = (e) => {
+        state.loanRequest.amount = Number(e.target.value);
+        saveState();
+        updateOfferLiveDom();
+      };
       document.getElementById("sel-tenure").onchange = (e) => { state.loanRequest.months = Number(e.target.value); saveState(); render(); };
       const incEl = document.getElementById("inp-income");
-      if (incEl) incEl.onchange = (e) => { state.loanRequest.monthlyIncome = Number(e.target.value) || 0; saveState(); };
-      document.getElementById("btn-offer-next").onclick = () => navigateTo("kfs");
+      if (incEl) {
+        incEl.oninput = (e) => {
+          state.loanRequest.monthlyIncome = Number(e.target.value) || 0;
+          saveState();
+          updateOfferLiveDom();
+        };
+      }
+      document.getElementById("btn-offer-next").onclick = () => {
+        state.offerConfirmed = true;
+        saveState();
+        navigateTo("kfs");
+      };
     } else if (stepId === "kfs") {
       document.getElementById("chk-ownership").onchange = (e) => {
         state.ownershipDeclared = e.target.checked;
         saveState();
         document.getElementById("btn-kfs-next").disabled = !state.ownershipDeclared;
       };
-      document.getElementById("btn-kfs-next").onclick = () => navigateTo("slot");
+      document.getElementById("btn-kfs-next").onclick = () => {
+        state.kfsConfirmed = true;
+        saveState();
+        navigateTo("slot");
+      };
     } else if (stepId === "slot") {
       document.getElementById("sel-branch").onchange = (e) => { state.branchSlot.branch = e.target.value; saveState(); render(); };
       document.getElementById("inp-slot-date").onchange = (e) => { state.branchSlot.date = e.target.value; saveState(); render(); };
       document.getElementById("sel-slot-time").onchange = (e) => { state.branchSlot.time = e.target.value; saveState(); render(); };
-      document.getElementById("btn-slot-next").onclick = () => navigateTo("branch");
+      document.getElementById("btn-slot-next").onclick = () => {
+        state.slotConfirmed = true;
+        saveState();
+        navigateTo("branch");
+      };
     } else if (stepId === "branch") {
       document.getElementById("inp-assay-ded").onchange = (e) => {
-        state.branchAssay.items[0].stoneGrams = Math.max(0, Number(e.target.value) || 0);
+        const val = Number(e.target.value);
+        state.branchAssay.items[0].stoneGrams = Number.isFinite(val) ? val : -1;
         state.branchAssay.verifyStatus = "";
         saveState();
         render();
@@ -1562,6 +1901,7 @@
           document.getElementById("esign-err").innerHTML = `<div class="error-box" style="margin-top:8px;">Enter demo e-Sign OTP 123456.</div>`;
           return;
         }
+        state.esigned = true;
         saveState();
         navigateTo("bank");
       };
@@ -1579,14 +1919,122 @@
         state.ifscError = "";
         state.accountNumber = acct;
         state.upiId = upi;
+        state.bankConfirmed = true;
+        state.payout.completed = true;
+        state.payout.disbursedDate = todayIso();
         saveState();
         navigateTo("payout");
       };
     } else if (stepId === "payout") {
       document.getElementById("btn-payout-next").onclick = () => navigateTo("myloan");
     } else if (stepId === "myloan") {
-      const repayBtn = document.getElementById("btn-repay-loan");
-      if (repayBtn) repayBtn.onclick = () => { state.loanClosed = true; saveState(); render(); };
+      const mgmt = state.loanMgmt;
+      const evalAssay = getCurrentGoldEval(true);
+      const cap = RULES.computeMaxPrincipal({ valueV: evalAssay.totalValue, annualRate: CFG.annualInterestRate, months: state.loanRequest.months, mode: state.loanRequest.mode });
+      const finalP = Math.min(state.loanRequest.amount, cap.maxPrincipal);
+      const quote = RULES.computeLoanQuote({
+        principal: finalP,
+        annualRate: CFG.annualInterestRate,
+        months: state.loanRequest.months,
+        feeRate: CFG.processingFeeRate,
+        mode: state.loanRequest.mode,
+        startDate: state.payout.disbursedDate
+      });
+
+      const payEmiBtn = document.getElementById("btn-pay-emi");
+      if (payEmiBtn) {
+        payEmiBtn.onclick = () => {
+          const row = quote.schedule[mgmt.emisPaid];
+          if (!row) return;
+          mgmt.emisPaid += 1;
+          mgmt.simulatedDaysElapsed += 30;
+          mgmt.lastReceipt = {
+            utr: "UTR-EMI-" + Date.now().toString().slice(-6),
+            amount: row.emi,
+            date: row.dueDate,
+            label: `EMI ${row.installment} of ${quote.schedule.length}`
+          };
+          if (mgmt.emisPaid >= quote.schedule.length) {
+            mgmt.closed = true;
+            mgmt.closureReason = "All EMIs paid";
+          }
+          saveState();
+          render();
+        };
+      }
+
+      const chkAuto = document.getElementById("chk-autopay");
+      if (chkAuto) {
+        chkAuto.onchange = (e) => {
+          mgmt.autoPayConsent = e.target.checked;
+          if (!mgmt.autoPayConsent) mgmt.autoPayEnabled = false;
+          saveState();
+          render();
+        };
+      }
+      const toggleAuto = document.getElementById("btn-toggle-autopay");
+      if (toggleAuto) {
+        toggleAuto.onclick = () => {
+          mgmt.autoPayEnabled = !mgmt.autoPayEnabled;
+          saveState();
+          render();
+        };
+      }
+      const simDue = document.getElementById("btn-sim-due");
+      if (simDue) {
+        simDue.onclick = () => {
+          const row = quote.schedule[mgmt.emisPaid];
+          if (!row) return;
+          mgmt.simulatedDaysElapsed += 30;
+          if (mgmt.autoPayEnabled) {
+            mgmt.emisPaid += 1;
+            mgmt.lastReceipt = {
+              utr: "UTR-AUTO-" + Date.now().toString().slice(-6),
+              amount: row.emi,
+              date: row.dueDate,
+              label: `UPI AutoPay EMI ${row.installment}`
+            };
+            if (mgmt.emisPaid >= quote.schedule.length) {
+              mgmt.closed = true;
+              mgmt.closureReason = "All EMIs paid via AutoPay";
+            }
+          } else {
+            mgmt.lastReceipt = {
+              utr: "REMINDER",
+              amount: row.emi,
+              date: row.dueDate,
+              label: `Due reminder (AutoPay off)`
+            };
+          }
+          saveState();
+          render();
+        };
+      }
+
+      const earlyBtn = document.getElementById("btn-early-close");
+      if (earlyBtn) {
+        earlyBtn.onclick = () => {
+          const outP = mgmt.emisPaid === 0 ? quote.principal : quote.schedule[mgmt.emisPaid - 1].closing;
+          const early = RULES.computeEarlyClosure({
+            outstandingPrincipal: outP,
+            annualRate: CFG.annualInterestRate,
+            daysElapsed: Math.max(1, mgmt.simulatedDaysElapsed || 15)
+          });
+          const payAmt = state.loanRequest.mode === "emi" ? early.totalPayable : quote.totalRepayable;
+          mgmt.emisPaid = quote.schedule.length;
+          mgmt.closed = true;
+          mgmt.closureReason = state.loanRequest.mode === "emi" ? "Early closure (zero fee)" : "Bullet loan repaid";
+          mgmt.lastReceipt = {
+            utr: "UTR-CLS-" + Date.now().toString().slice(-6),
+            amount: payAmt,
+            date: todayIso(),
+            label: mgmt.closureReason
+          };
+          saveState();
+          render();
+        };
+      }
+
       const restBtn = document.getElementById("btn-myloan-restart");
       if (restBtn) restBtn.onclick = restartApp;
     }
@@ -1607,8 +2055,12 @@
       navigateTo(state.checkerReturnStep || "welcome");
       return;
     }
-    const idx = getStepIndex(state.currentStepId);
-    if (idx > 0) navigateTo(STEPS[idx - 1].id);
+    if (window.history.length > 1) {
+      window.history.back();
+    } else {
+      const idx = getStepIndex(state.currentStepId);
+      if (idx > 0) navigateTo(STEPS[idx - 1].id);
+    }
   });
 
   restartBtn.addEventListener("click", restartApp);

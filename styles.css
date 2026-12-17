@@ -510,3 +510,46 @@ input[type="range"] { width: 100%; accent-color: var(--maroon); margin: 6px 0; h
 }
 
 a { color: var(--maroon); font-weight: 600; }
+
+/* Phase 4 Schedule & Receipt Table */
+.sched-wrap {
+  max-height: 220px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  margin-top: 8px;
+}
+
+.sched-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.74rem;
+}
+
+.sched-table th,
+.sched-table td {
+  padding: 6px 7px;
+  border-bottom: 1px solid var(--border);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.sched-table th:first-child,
+.sched-table td:first-child,
+.sched-table th:nth-child(2),
+.sched-table td:nth-child(2) {
+  text-align: left;
+}
+
+.sched-table th {
+  background: var(--surface-muted);
+  position: sticky;
+  top: 0;
+  color: var(--text-muted);
+  font-weight: 700;
+}
+
+.sched-table tr.paid-row {
+  background: var(--success-soft);
+  color: var(--success);
+}

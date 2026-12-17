@@ -25,7 +25,28 @@ window.SWARNACASH_META = {
       disburseUpi: "Disburse via UPI",
       goMyLoan: "Go to My Loan",
       repayLoan: "Repay Full Loan",
+      payEmi: "Pay Next EMI",
+      earlyClose: "Early Closure (No Charge)",
       startNew: "Start New Application",
+      consentIntro: "Tick each purpose separately. You stay in control of your data.",
+      consentItems: [
+        {
+          title: "1. Identity & KYC Verification",
+          meta: "Data: Name, masked Aadhaar/PAN, address. Retention: 5 years post-closure (RBI/PMLA). Withdraw: Email privacy@swarnacash.example before disbursal."
+        },
+        {
+          title: "2. Gold Collateral Appraisal",
+          meta: "Data: Jewellery weights, purity, device-only photos. Retention: Loan tenure + 5 years. Withdraw: Cancel application before branch pledge."
+        },
+        {
+          title: "3. Own-Account Bank & UPI Verification",
+          meta: "Data: IFSC, masked account & UPI ID. Retention: Loan tenure + 5 years. Withdraw: Update or revoke before payout."
+        }
+      ],
+      kfsCooling: "Cooling-off Period: 3 days from disbursal to exit by repaying principal + proportionate APR without penalty.",
+      kfsAuction: "Auction & Release: Notice before auction; reserve price >= 90% of value (85% after 2 failed auctions); surplus refunded in 7 working days. Gold released same day / max 7 working days; Rs 5,000/day lender delay compensation.",
+      kfsOwnershipTitle: "Ownership Declaration",
+      kfsOwnershipMeta: "I declare I am the sole lawful owner of all pledged gold ornaments/coins.",
       stepTitles: {
         welcome: "SwarnaCash",
         mobile: "Mobile & Demo OTP",
@@ -68,7 +89,28 @@ window.SWARNACASH_META = {
       disburseUpi: "UPI மூலம் பணம் பெறுக",
       goMyLoan: "என் கடன் விவரம்",
       repayLoan: "முழு கடனையும் செலுத்துக",
+      payEmi: "அடுத்த EMI செலுத்துக",
+      earlyClose: "முன்கூட்டியே முடித்தல் (கட்டணமில்லை)",
       startNew: "புதிய விண்ணப்பம் தொடங்கு",
+      consentIntro: "ஒவ்வொரு நோக்கத்திற்கும் தனித்தனியாக டிக் செய்யவும். உங்கள் தரவின் கட்டுப்பாடு உங்களிடமே உள்ளது.",
+      consentItems: [
+        {
+          title: "1. அடையாளம் & KYC சரிபார்ப்பு",
+          meta: "தரவு: பெயர், மறைக்கப்பட்ட ஆதார்/PAN, முகவரி. காலம்: கடன் முடிந்த பின் 5 ஆண்டுகள் (RBI/PMLA). திரும்பப் பெற: பணம் வழங்கும் முன் privacy@swarnacash.example க்கு மின்னஞ்சல் அனுப்பவும்."
+        },
+        {
+          title: "2. தங்க நகை மதிப்பீடு",
+          meta: "தரவு: நகை எடை, தரம், சாதனத்தில் மட்டும் சேமிக்கப்படும் புகைப்படம். காலம்: கடன் காலம் + 5 ஆண்டுகள். திரும்பப் பெற: கிளையில் அடகு வைக்கும் முன் விண்ணப்பத்தை ரத்து செய்யவும்."
+        },
+        {
+          title: "3. சொந்த வங்கிக் கணக்கு & UPI சரிபார்ப்பு",
+          meta: "தரவு: IFSC, மறைக்கப்பட்ட கணக்கு எண் & UPI ID. காலம்: கடன் காலம் + 5 ஆண்டுகள். திரும்பப் பெற: பணம் பெறும் முன் மாற்றலாம் அல்லது ரத்து செய்யலாம்."
+        }
+      ],
+      kfsCooling: "கூலிங்-ஆஃப் காலம்: பணம் பெற்ற 3 நாட்களுக்குள் அசல் + விகிதாசார வட்டியைச் செலுத்தி அபராதமின்றி வெளியேறலாம்.",
+      kfsAuction: "ஏலம் & நகை விடுவிப்பு: ஏலத்திற்கு முன் அறிவிப்பு; குறைந்தபட்ச விலை 90% (2 தோல்வி ஏலங்களுக்குப் பின் 85%); மீதித் தொகை 7 வேலை நாட்களில் திருப்பித் தரப்படும். முழுத் தொகை செலுத்திய அதே நாளில் (அதிகபட்சம் 7 வேலை நாட்கள்) நகை திருப்பித் தரப்படும்; தாமதத்திற்கு நாள் ஒன்றுக்கு ரூ.5,000 இழப்பீடு.",
+      kfsOwnershipTitle: "உரிமைப் பிரகடனம்",
+      kfsOwnershipMeta: "அடகு வைக்கப்படும் அனைத்து தங்க நகைகள்/நாணயங்களின் சட்டப்பூர்வமான ஒரே உரிமையாளர் நானே என உறுதியளிக்கிறேன்.",
       stepTitles: {
         welcome: "ஸ்வர்ணகேஷ் (SwarnaCash)",
         mobile: "மொபைல் எண் & OTP",
